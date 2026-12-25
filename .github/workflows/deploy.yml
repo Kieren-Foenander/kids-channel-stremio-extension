@@ -54,9 +54,8 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      # --adopt lets Alchemy take over what Wrangler made. Take it out once a deploy has gone through.
       - name: Deploy
-        run: bun run deploy --stage "$STAGE" --yes --adopt
+        run: bun run deploy --stage "$STAGE" --yes
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
