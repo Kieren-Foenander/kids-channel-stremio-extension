@@ -41,7 +41,7 @@ The playback position Stremio associates with a canonical movie or episode, allo
 _Avoid_: Show Progress
 
 **Current Programme**:
-The movie or episode that a Channel resumes until Stremio requests the next scheduled programme.
+The movie or episode that a Channel resumes until Stremio requests the next scheduled programme. A movie also ends once it has had time to reach its credits, so leaving before the sign-off does not bring it back.
 _Avoid_: Now playing, queue position
 
 **Channel Schedule**:
