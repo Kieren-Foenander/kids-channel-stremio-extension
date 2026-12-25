@@ -43,11 +43,17 @@ export interface Viewer {
 
 class Gone extends Data.TaggedError("Gone")<{}> {}
 
+/** Why there is no address. `no-address`: there is a stream, but TorBox does not say where it is. */
+type Missing = Reason | "downloading" | "no-address"
+
+/** With these no other episode would play either, so a TV Channel stays where it is. */
+const TORBOX_TROUBLE: ReadonlySet<Missing> = new Set(["account-refused", "account-full", "no-address"])
+
 type Played =
   | { readonly found: true; readonly address: string; readonly quality: string }
-  | { readonly found: false; readonly reason: Reason | "downloading" }
+  | { readonly found: false; readonly reason: Missing }
 
-const notFound = (reason: Reason | "downloading"): Played => ({ found: false, reason })
+const notFound = (reason: Missing): Played => ({ found: false, reason })
 
 /** The address of the stream's file, if TorBox still has it. */
 const addressOf = (token: Redacted.Redacted, stream: Stream, viewer: Viewer, deadline: number) =>
@@ -95,7 +101,7 @@ const lookFor = (key: Streams.Key, token: Redacted.Redacted, viewer: Viewer, dea
     Effect.catchTag("TorBoxError", (error) =>
       Effect.as(
         Effect.logWarning("TorBox gave no address", error),
-        notFound(error.isAboutAccount ? (error.status === 429 ? "account-full" : "account-refused") : "no-answer"),
+        notFound(error.isAboutAccount ? (error.status === 429 ? "account-full" : "account-refused") : "no-address"),
       ),
     ),
   )
@@ -158,8 +164,7 @@ const playEpisode = (channel: Channel, videoId: string, viewer: Viewer) =>
     } else {
       yield* logged(channel, videoId, "selection_unavailable", { reason: played.reason })
 
-      // With the account refused or full, no other episode would play either, so the Channel stays where it is.
-      if (played.reason !== "account-refused" && played.reason !== "account-full") {
+      if (!TORBOX_TROUBLE.has(played.reason)) {
         yield* Tv.advanceTo(channel, videoId)
         yield* Tv.defer(channel, videoId)
       }
@@ -187,12 +192,12 @@ const noteStart = (channel: Channel, movie: Movies.RotationMovie) =>
     )
   })
 
-const refusal = (reason: Reason | "downloading"): Answer => {
+const refusal = (reason: Missing): Answer => {
   if (reason === "account-refused") return { kind: "refused", status: 503, message: "TorBox refused this Household's token." }
 
   if (reason === "account-full") return { kind: "refused", status: 503, message: "This Household's TorBox account is at its limit." }
 
-  return reason === "downloading" || reason === "out-of-time" || reason === "no-answer"
+  return reason === "downloading" || reason === "out-of-time" || reason === "no-answer" || reason === "no-address"
     ? { kind: "refused", status: 503, message: "The movie is still being prepared. Try again shortly." }
     : { kind: "refused", status: 404, message: "No stream was found for this movie." }
 }

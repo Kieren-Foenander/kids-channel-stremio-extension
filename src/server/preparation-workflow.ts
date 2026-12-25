@@ -8,7 +8,7 @@ export interface PreparationParams {
 }
 
 /** More than eight hours of downloads on five Channels need, so a fault cannot keep a run going for ever. */
-const MOST_ROUNDS = 500
+const MOST_ROUNDS = 700
 
 /**
  * Goes through a Preparation Run, sleeping between rounds. The state is in the database: a step

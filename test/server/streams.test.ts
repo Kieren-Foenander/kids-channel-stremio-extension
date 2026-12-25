@@ -762,7 +762,7 @@ describe("playing in Stremio", () => {
     expect((await home.ask(`play/movie/${(await home.channel("movie")).id}/tt8`)).status).toBe(503)
   })
 
-  it.each([401, 403, 429])("does not move on to the next programme when TorBox answers %i", async (status) => {
+  it.each([401, 403, 429, 500])("does not move on to the next programme when TorBox answers %i", async (status) => {
     const [current, next = ""] = await scheduled()
 
     addSource(server, next)
