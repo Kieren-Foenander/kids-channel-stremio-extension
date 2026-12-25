@@ -10,6 +10,7 @@ export interface CinemetaTitle {
   releaseInfo?: string;
   genres: string[];
   imdbRating?: string;
+  runtimeMinutes?: number;
 }
 
 export interface CinemetaEpisode {
@@ -34,6 +35,13 @@ function text(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
+/** Cinemeta writes a runtime as "86 min", "1h26min" or "2h". */
+export function runtimeMinutes(value: unknown): number | undefined {
+  const match = /^(?:(\d+)\s*h(?:ours?|rs?)?)?\s*(?:(\d+)\s*m(?:in(?:utes?|s)?)?)?$/i.exec(text(value) ?? "");
+  const minutes = Number(match?.[1] ?? 0) * 60 + Number(match?.[2] ?? 0);
+  return minutes > 0 ? minutes : undefined;
+}
+
 function titleFrom(meta: CinemetaMeta, type: ContentType): CinemetaTitle | null {
   const id = text(meta.imdb_id) ?? text(meta.id);
   const title = text(meta.name);
@@ -48,6 +56,7 @@ function titleFrom(meta: CinemetaMeta, type: ContentType): CinemetaTitle | null 
     releaseInfo: text(meta.releaseInfo) ?? text(meta.year),
     genres: Array.isArray(meta.genres) ? meta.genres.filter((genre): genre is string => typeof genre === "string") : [],
     imdbRating: text(meta.imdbRating),
+    runtimeMinutes: runtimeMinutes(meta.runtime),
   };
 }
 

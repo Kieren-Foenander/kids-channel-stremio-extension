@@ -168,7 +168,8 @@ beforeEach(async () => {
   )`).run();
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS movie_channel_state (
     household_id TEXT NOT NULL, channel_id TEXT PRIMARY KEY NOT NULL, cycle INTEGER NOT NULL, current_position INTEGER NOT NULL,
-    selection_seed TEXT NOT NULL, initialized_at TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0
+    selection_seed TEXT NOT NULL, initialized_at TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0,
+    finishes_at TEXT
   )`).run();
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS movie_rotation (
     household_id TEXT NOT NULL, channel_id TEXT NOT NULL, cycle INTEGER NOT NULL, position INTEGER NOT NULL,
@@ -2246,6 +2247,92 @@ describe("Movie Channel rotation and sign-off", () => {
       .toMatchObject({ count: 0 });
   });
 
+  describe("a movie left during the credits", () => {
+    async function playing(runtime: string | null) {
+      const { created, channelId, base } = await arrangeMovies(3);
+      await storeTorBoxCredential(env.DB, created.householdId, "household-token", env.CONFIG_SECRET);
+      const first = await metadata(base);
+      const video = first.meta.videos[0] as { id: string; streams: Array<{ url: string }> };
+      await env.DB.prepare(`INSERT INTO stream_selections
+        (household_id, programme_id, content_type, video_id, torrent_id, info_hash, file_id, filename,
+          quality, seeders, selected_at, stale_at)
+        SELECT household_id, id, 'movie', imdb_id, '7', ?, 1, 'movie.mkv', '1080p', 1, '2026-01-01', '2999-01-01'
+        FROM approved_programmes WHERE household_id = ? AND imdb_id = ?`)
+        .bind("e".repeat(40), created.householdId, video.id).run();
+      vi.spyOn(console, "log").mockImplementation(() => {});
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        const url = new URL(input instanceof Request ? input.url : input.toString());
+        if (url.pathname.endsWith("/torrents/mylist")) return Response.json({ success: true, data: {
+          id: 7, hash: "e".repeat(40), download_state: "cached", download_present: true, files: [{ id: 1, name: "movie.mkv", size: 1_000 }],
+        } });
+        if (url.pathname.endsWith("/torrents/requestdl")) return Response.json({ success: true, data: "https://cdn.test/movie" });
+        if (url.pathname === `/meta/movie/${video.id}.json`) {
+          return runtime === null
+            ? new Response(null, { status: 503 })
+            : Response.json({ meta: { id: video.id, name: "Movie", runtime } });
+        }
+        throw new Error(`unexpected outbound request: ${url}`);
+      });
+      const play = async (method = "GET") => {
+        const ctx = createExecutionContext();
+        const response = await handler.fetch(new Request(video.streams[0].url, { method }), env, ctx);
+        await waitOnExecutionContext(ctx);
+        return response.status;
+      };
+      const minutesLater = (minutes: number) => env.DB.prepare(`UPDATE movie_channel_state
+        SET finishes_at = strftime('%Y-%m-%dT%H:%M:%fZ', finishes_at, ?) WHERE channel_id = ?`)
+        .bind(`-${minutes} minutes`, channelId).run();
+      const currentId = async () => (await metadata(base)).meta.behaviorHints.defaultVideoId as string;
+      return { created, channelId, first: video.id, play, minutesLater, currentId };
+    }
+
+    it.each([
+      ["86 min", 77, 78],
+      ["1h40min", 89, 91],
+      [null, 107, 109],
+    ])("moves on once a movie lasting %s has had time to reach its credits", async (runtime, before, after) => {
+      const { created, first, play, minutesLater, currentId } = await playing(runtime);
+      expect(await play()).toBe(302);
+      await minutesLater(before);
+      expect(await currentId()).toBe(first);
+      await minutesLater(after - before);
+      expect(await currentId()).not.toBe(first);
+      expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM movie_playback_history WHERE household_id = ?")
+        .bind(created.householdId).first()).toEqual({ count: 1 });
+    });
+
+    it("keeps a movie that is still on screen playable after the Channel moves on", async () => {
+      const { channelId, first, play, minutesLater, currentId } = await playing("86 min");
+      await play();
+      await minutesLater(200);
+      // A seek asks for the movie again. On its own it never moves the Channel on.
+      expect(await play()).toBe(302);
+      expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM movie_playback_history").first()).toEqual({ count: 0 });
+
+      const next = await currentId();
+      expect(next).not.toBe(first);
+      expect(await play()).toBe(302);
+      expect(await currentId()).toBe(next);
+      // The next movie has not started, so it is not on the clock.
+      expect(await env.DB.prepare("SELECT finishes_at FROM movie_channel_state WHERE channel_id = ?")
+        .bind(channelId).first()).toEqual({ finishes_at: null });
+    });
+
+    it("does not start the clock for a probe, or restart it for a seek", async () => {
+      const { channelId, play, minutesLater } = await playing("86 min");
+      const finishesAt = () => env.DB.prepare("SELECT finishes_at FROM movie_channel_state WHERE channel_id = ?")
+        .bind(channelId).first<string>("finishes_at");
+      await play("HEAD");
+      expect(await finishesAt()).toBeNull();
+      await play();
+      await minutesLater(30);
+      const started = await finishesAt();
+      expect(started).toEqual(expect.any(String));
+      await play();
+      expect(await finishesAt()).toBe(started);
+    });
+  });
+
   it("does not consume the Current Programme when Stremio probes the sign-off URL", async () => {
     const { base } = await arrangeMovies();
     const before = await metadata(base);
@@ -2529,7 +2616,7 @@ describe("Household deletion", () => {
     await env.DB.prepare(`INSERT INTO tv_advancement_history VALUES
       ('history-delete', ?, ?, 0, 1, 'programme-delete', 'tt1234567:1:1', 'programme-delete', 'tt1234567:1:1', '{}', '{}', 'now', NULL, NULL)`)
       .bind(householdId, tvChannelId).run();
-    await env.DB.prepare("INSERT INTO movie_channel_state VALUES (?, ?, 1, 0, 'seed', 'now', 0)").bind(householdId, movieChannelId).run();
+    await env.DB.prepare("INSERT INTO movie_channel_state (household_id, channel_id, cycle, current_position, selection_seed, initialized_at, revision) VALUES (?, ?, 1, 0, 'seed', 'now', 0)").bind(householdId, movieChannelId).run();
     await env.DB.prepare("INSERT INTO movie_rotation VALUES (?, ?, 1, 0, 'programme-delete', NULL)").bind(householdId, movieChannelId).run();
     await env.DB.prepare("INSERT INTO movie_advancements VALUES (?, ?, 1, 0, 'owner', 'now')").bind(householdId, movieChannelId).run();
     await env.DB.prepare("INSERT INTO movie_channel_mutations VALUES (?, ?, 0, 'owner', 'now')").bind(householdId, movieChannelId).run();
@@ -2683,7 +2770,7 @@ describe("scheduled Channel state retention", () => {
     ]);
     await env.DB.prepare("INSERT INTO channel_state VALUES ('retention-a', 'retention-tv-a', 99, 'seed', ?)")
       .bind(expired).run();
-    await env.DB.prepare("INSERT INTO movie_channel_state VALUES ('retention-a', 'retention-movie-a', 2, 0, 'seed', ?, 0)")
+    await env.DB.prepare("INSERT INTO movie_channel_state (household_id, channel_id, cycle, current_position, selection_seed, initialized_at, revision) VALUES ('retention-a', 'retention-movie-a', 2, 0, 'seed', ?, 0)")
       .bind(expired).run();
 
     const statements: D1PreparedStatement[] = [

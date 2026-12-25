@@ -10,12 +10,16 @@ import {
   validPin,
 } from "./households";
 import {
+  finishWatchedMovie,
   movieChannelProgramme,
+  movieJustFinished,
   parentMovieChannelState,
   parseSignOffId,
   reconcileMovieChannel,
   requestMovieSignOff,
   resetMovieRotation,
+  startMovie,
+  type MovieProgramme,
 } from "./movie-channel";
 import { householdOverview } from "./overview";
 import {
@@ -231,6 +235,22 @@ async function assignedChannelIds(env: Env, programmeId: string): Promise<string
   return rows.results.map((row) => row.channel_id);
 }
 
+/** Runs after the response, so a slow Cinemeta never delays the movie. */
+function queueMovieStart(env: Env, ctx: ExecutionContext, householdId: string, movie: MovieProgramme): void {
+  const startedAt = new Date();
+  ctx.waitUntil((async () => {
+    const title = await new CinemetaClient(env.CINEMETA_ORIGIN).title("movie", movie.imdbId).catch(() => null);
+    await startMovie(env.DB, householdId, movie, title?.runtimeMinutes, startedAt);
+  })().catch((error) => {
+    console.error(JSON.stringify({
+      message: "movie start was not recorded",
+      householdId,
+      channelId: movie.channelId,
+      reason: error instanceof Error ? error.message : "unknown error",
+    }));
+  }));
+}
+
 async function playChannelProgramme(
   request: Request,
   env: Env,
@@ -241,10 +261,14 @@ async function playChannelProgramme(
   videoId: string,
 ): Promise<Response> {
   const handoffId = crypto.randomUUID();
+  const currentMovie = contentType === "movie"
+    ? await movieChannelProgramme(env.DB, household.id, channel.id, env.MOVIE_ROTATION_SEED)
+    : null;
   const belongsToChannel = contentType === "series"
     ? (await tvChannelSchedule(env.DB, household.id, channel.id, env.TV_SCHEDULE_SEED))
       .some((programme) => programme.episode.id === videoId)
-    : (await movieChannelProgramme(env.DB, household.id, channel.id, env.MOVIE_ROTATION_SEED))?.imdbId === videoId;
+    : currentMovie?.imdbId === videoId
+      || await movieJustFinished(env.DB, household.id, channel.id, videoId);
   const belongsToDeferredSnapshot = contentType === "series" && !belongsToChannel
     ? await belongsToTemporarilyUnavailableTvShow(
       env.DB, household.id, channel.id, videoId,
@@ -345,6 +369,8 @@ async function playChannelProgramme(
       await clearUnavailableTvProgramme(env.DB, household.id, videoId);
       await requestTvProgramme(env.DB, household.id, channel.id, videoId, env.TV_SCHEDULE_SEED);
       queueAutomaticTvPreparation(env, ctx, household.id);
+    } else if (currentMovie?.imdbId === videoId) {
+      queueMovieStart(env, ctx, household.id, currentMovie);
     }
     logPlayback("log", "cdn_handoff", {
       handoffId,
@@ -1263,6 +1289,7 @@ export default {
       const channelId = channelIdFromStremioId(channels, decodedPathSegment(movieMetaMatch[2]) ?? "");
       const channel = channelId ? channels.find((candidate) => candidate.id === channelId) : undefined;
       if (!channel) return addonJson({ meta: null });
+      await finishWatchedMovie(env.DB, household.id, channel.id);
       const programme = await movieChannelProgramme(env.DB, household.id, channel.id, env.MOVIE_ROTATION_SEED);
       return addonJson(
         movieChannelMetadata(channel, programme, url.origin, household.secret),

@@ -1,6 +1,10 @@
 export const MOVIE_CHANNEL_ID = "kids-channels:movie";
 const SIGN_OFF_PREFIX = "kids-channels:movie-sign-off";
 const MUTATION_ATTEMPTS = 5;
+const UNKNOWN_RUNTIME_MINUTES = 120;
+// The credits start before the runtime is up.
+const WATCHED_SHARE = 0.9;
+const REPLAY_WINDOW_MS = 12 * 60 * 60 * 1000;
 
 interface MovieRow {
   programme_id: string;
@@ -331,7 +335,8 @@ async function selectValidCurrent(db: D1Database, householdId: string, channelId
         .bind(householdId, channelId, nextCycle, position, movie.programme_id, ...owns.values));
     }
     statements.push(
-      db.prepare(`UPDATE movie_channel_state SET cycle = ?, current_position = ?, revision = revision + 1
+      db.prepare(`UPDATE movie_channel_state SET cycle = ?, current_position = ?, finishes_at = NULL,
+          revision = revision + 1
         WHERE household_id = ? AND channel_id = ? AND cycle = ? AND current_position = ? AND revision = ? AND ${owns.sql}`)
         .bind(nextCycle, nextPosition, householdId, channelId, currentState.cycle, currentState.current_position,
           currentState.revision, ...owns.values),
@@ -491,7 +496,8 @@ export async function requestMovieSignOff(
         .bind(householdId, channelId, nextCycle, position, movie.programme_id, ...owns.values));
     }
     statements.push(
-      db.prepare(`UPDATE movie_channel_state SET cycle = ?, current_position = ?, revision = revision + 1
+      db.prepare(`UPDATE movie_channel_state SET cycle = ?, current_position = ?, finishes_at = NULL,
+          revision = revision + 1
         WHERE household_id = ? AND channel_id = ? AND cycle = ? AND current_position = ? AND revision = ? AND ${owns.sql}`)
         .bind(nextCycle, nextPosition, householdId, channelId, currentState.cycle, currentState.current_position,
           currentState.revision, ...owns.values),
@@ -502,4 +508,48 @@ export async function requestMovieSignOff(
     await db.batch(statements);
     if (await ownsMutation(db, householdId, channelId, currentState.revision, owner)) return;
   }
+}
+
+/** Notes when a movie that has started playing will count as watched. Later requests for the
+ * same movie, such as a seek or a resume, keep the first time. */
+export async function startMovie(
+  db: D1Database,
+  householdId: string,
+  movie: MovieProgramme,
+  runtimeMinutes: number | undefined,
+  startedAt: Date,
+): Promise<void> {
+  const watchedAfterMs = (runtimeMinutes ?? UNKNOWN_RUNTIME_MINUTES) * WATCHED_SHARE * 60_000;
+  await db.prepare(`UPDATE movie_channel_state SET finishes_at = ?
+    WHERE household_id = ? AND channel_id = ? AND cycle = ? AND current_position = ? AND finishes_at IS NULL`)
+    .bind(new Date(startedAt.getTime() + watchedAfterMs).toISOString(), householdId, movie.channelId,
+      movie.cycle, movie.position).run();
+}
+
+/** Moves on from a movie that someone left during the credits, before the sign-off could play. */
+export async function finishWatchedMovie(
+  db: D1Database,
+  householdId: string,
+  channelId: string,
+  now = new Date(),
+): Promise<void> {
+  const watched = await db.prepare(`SELECT cycle, current_position FROM movie_channel_state
+    WHERE household_id = ? AND channel_id = ? AND finishes_at <= ?`)
+    .bind(householdId, channelId, now.toISOString()).first<{ cycle: number; current_position: number }>();
+  if (watched) await requestMovieSignOff(db, householdId, channelId, watched.cycle, watched.current_position);
+}
+
+/** Whether the Channel has only just moved on from this movie. A player asks for the movie's URL
+ * again when it seeks, so a movie still on screen must keep working. */
+export async function movieJustFinished(
+  db: D1Database,
+  householdId: string,
+  channelId: string,
+  imdbId: string,
+  now = new Date(),
+): Promise<boolean> {
+  const last = await db.prepare(`SELECT imdb_id, played_at FROM movie_playback_history
+    WHERE household_id = ? AND channel_id = ? ORDER BY played_at DESC LIMIT 1`)
+    .bind(householdId, channelId).first<{ imdb_id: string; played_at: string }>();
+  return last?.imdb_id === imdbId && now.getTime() - Date.parse(last.played_at) < REPLAY_WINDOW_MS;
 }
