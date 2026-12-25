@@ -1,3 +1,5 @@
+Read [CLAUDE.md](CLAUDE.md) first: it says where things go, what may not change, and how to verify a change.
+
 ## Agent skills
 
 ### Issue tracker

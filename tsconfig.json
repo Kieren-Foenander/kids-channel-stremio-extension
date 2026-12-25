@@ -1,15 +1,20 @@
 {
   "compilerOptions": {
-    "target": "ES2022",
+    "target": "ES2024",
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "paths": { "@/*": ["./src/*"] },
-    "lib": ["ES2022", "DOM", "DOM.Iterable", "WebWorker"],
     "jsx": "react-jsx",
-    "types": ["@cloudflare/vitest-pool-workers/types", "vitest/globals", "vite/client"],
     "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": false,
+    "skipLibCheck": true,
     "noEmit": true,
-    "skipLibCheck": true
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "types": ["vite/client", "node", "@cloudflare/workers-types"],
+    "paths": { "~/*": ["./src/*"] }
   },
-  "include": ["src", "test", "vitest.config.ts", "worker-configuration.d.ts"]
+  "contentMappers": [{ "package": "reylo", "extensions": [".sql", ".reylo.yaml", ".reylo.yml"] }],
+  "include": ["src", "test", "e2e", "tools/e2e", "tools/check-migrations.ts", "alchemy.run.ts", "vite.config.ts", "vitest.config.ts", "e2e.config.ts", "oxlint.config.ts"]
 }

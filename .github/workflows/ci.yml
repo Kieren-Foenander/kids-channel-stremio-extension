@@ -1,0 +1,71 @@
+name: CI
+
+# Lint, typecheck and tests, and the browser tests. Runs on
+# every pull request, and deploy.yml calls it before a production deploy. Every job is a required check on
+# master: a pull request cannot merge until they pass. The fast ones also run before every push
+# (.githooks/pre-push); the browser tests run locally with `bun run e2e`.
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Lint, typecheck and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The whole history, so the migration check can compare with the base branch.
+          fetch-depth: 0
+      # Reylo, which types the .sql queries, needs Node 24 or later.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      # Deployed databases have already run every migration on master, so a pull request may only add new ones.
+      - name: Migrations are only added
+        if: github.event_name == 'pull_request'
+        run: bun tools/check-migrations.ts "origin/${{ github.base_ref }}"
+      - run: bun run check
+
+  browser:
+    name: Browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Playwright's own image, which has the browser. Its version moves with the playwright-core that @e2e-dev/web pins;
+    # test/playwright-image.test.ts checks.
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v7
+      # setup-bun unpacks Bun with unzip, which the Playwright image leaves out.
+      - run: apt-get update -qq && apt-get install -y -qq unzip
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      # Serves its own copy of the app with a fresh local database (tools/e2e/serve.ts), so it needs no secrets.
+      - run: bun run e2e
+        env:
+          # e2e sends anonymous usage data unless told not to.
+          E2E_TELEMETRY_DISABLED: "1"
+      # The report, and a trace page and a screenshot for each failed test.
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: e2e-report
+          path: .e2e
+          include-hidden-files: true
+          retention-days: 14

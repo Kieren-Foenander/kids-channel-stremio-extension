@@ -1,83 +1,37 @@
-# Playback diagnostics
+# When a programme does not play
 
-Use one Stremio click as the feedback loop. Start a live production tail, click one
-Channel programme, and keep the `handoffId` from the resulting structured event:
+Take one press of Play in Stremio and follow it through the Worker's logs. Each line is JSON with the message `Channel playback`:
 
 ```sh
-pnpm exec wrangler tail kids-channels --format pretty
+bunx wrangler tail kids-channels --format json
 ```
 
-The playback events distinguish the important boundaries:
-
-| Event | Meaning |
+| `event` | Meaning |
 | --- | --- |
-| `head_probe` | Stremio checked an inline URL without starting playback. The Channel did not advance. |
-| `selection_unavailable` | Kids Channels could not obtain a ready exact-match TorBox selection. Inspect `selectionOutcome`. |
-| `selection_timed_out` | Sourcing did not finish within the playback budget (`budgetMs`). A TV programme was deferred behind holding media; a movie returned 503. Unfinished work completed in the background. |
-| `resolve_timed_out` | A compatibility `/resolve` request exceeded the playback budget and returned 503 without invalidating the selection. |
-| `failed` | Selection or TorBox download-link resolution failed before the Channel advanced. Inspect `torBoxStatus`, `retryAfter`, and `reason`. |
-| `cdn_handoff` | TorBox issued a download URL and Kids Channels returned it to Stremio. `cdnHost`, `colo`, and `country` identify the delivery route without logging the signed URL or client IP. |
-| `resolve_failed` | A compatibility `/resolve` request failed before reaching the TorBox CDN. |
+| `cdn_handoff` | TorBox gave an address and Stremio was sent to it. `cdnHost` says which server. |
+| `selection_unavailable` | There was nothing to play. `reason` says why, below. For TV the holding clip played and the episode was put off. |
+| `deferred_snapshot` | Stremio asked for an episode from an older list that has been put off since. The holding clip played and the Channel did not move. |
+| `programme_rejected` | The programme is not on the Channel. |
 
-If `cdn_handoff` is the final event but Stremio reports
-`ERROR_CODE_IO_BAD_HTTP_STATUS`, the failure is after the Worker boundary. Check
-[TorBox status](https://status.torbox.app/) and test a freshly generated link from
-the same TorBox account and playback device. The Worker cannot observe the HTTP
-status returned later by TorBox's CDN because Stremio follows that redirect directly.
+Stremio also sends `HEAD` to every address before anyone presses Play. Those are answered without a log line and never move a Channel.
 
-If the same click produces more than one non-HEAD handoff, capture the request
-methods and timestamps from the invocation logs. That indicates Stremio is issuing
-GET probes or retries that cannot currently be distinguished from a real playback
-start.
+| `reason` | Meaning |
+| --- | --- |
+| `no-sources` | Both indexes answered and had nothing for it. |
+| `sources-exhausted` | Every source found has been tried in the last day. |
+| `wrong-files`, `slow-files`, `source-rejected` | The last source tried did not hold the programme, never listed its files, or was refused by TorBox. |
+| `downloading` | TorBox is fetching it. A Preparation Run looks again. |
+| `out-of-time` | The search took longer than a viewer should wait (6 seconds for TV, 20 for a movie). It went on after the answer. |
+| `no-answer` | TorBox or an index did not answer. |
+| `no-address` | There is a stream, but TorBox gave no address for it. The TV Channel stays where it is. |
+| `account-refused`, `account-full` | TorBox refused the token, or the account is at its limit. The TV Channel stays where it is. |
+
+If `cdn_handoff` is the last line and Stremio reports `ERROR_CODE_IO_BAD_HTTP_STATUS`, the fault is after the Worker. Check [TorBox's status](https://status.torbox.app/) and a fresh link from the same account on the same device. The Worker cannot see what TorBox answers the player.
 
 ## D1 limits
 
-Cloudflare D1 Free currently permits 5 million rows read and 100,000 rows written
-per day. Exceeding either limit makes D1 queries fail until the daily reset; it does
-not selectively break only TorBox playback.
-
-Check the account-wide total under **Cloudflare Dashboard → Billing → Billable
-Usage**. Use per-database insights to find the statements responsible:
+The free plan allows 5 million rows read and 100,000 written a day. Over either, every query fails until the daily reset. Billing counts the rows a query scans, not the size of the database. To find which queries use the most:
 
 ```sh
-pnpm exec wrangler d1 insights kids-channels \
-  --time-period 1d --sort-by reads --sort-direction DESC --limit 100
-
-pnpm exec wrangler d1 insights kids-channels \
-  --time-period 1d --sort-by writes --sort-direction DESC --limit 100
+bunx wrangler d1 insights kids-channels --time-period 1d --sort-by reads --sort-direction DESC --limit 100
 ```
-
-A direct read confirms whether D1 is accepting queries at the time of the incident:
-
-```sh
-pnpm exec wrangler d1 execute kids-channels --remote \
-  --command "SELECT datetime('now') AS checked_at;"
-```
-
-Do not diagnose an account-wide Free-plan overage solely from database size or
-Household count. Billing is based on rows scanned and written by queries.
-
-## TV source discovery
-
-`selectionOutcome.status = waiting_metadata` means TorBox has accepted an uncached TV
-source but has not supplied episode files yet. The selection is not playable. Subsequent
-checks allow fifteen minutes before treating missing metadata as a timeout; this timeout
-has a fifteen-minute retry cooldown rather than the twenty-four-hour definitive-failure
-cooldown. Transient TorBox status failures preserve pending state.
-
-When discovery ran, `selectionOutcome.diagnostics` includes:
-
-- `failedSearches`: discovery requests that failed (a partial outage can coexist with results).
-- `cacheLookup`: whether the advisory batch cache lookup succeeded.
-- `cachedCandidates`: eligible hashes reported cached, among at most 100 checked.
-- `cacheChecks`: cached-only candidate inspections actually attempted (at most ten).
-- `rejections`: counts by reason, including `not_cached`, `file_mismatch`, and `metadata_timeout`.
-
-`selectionOutcome.status = deadline_reached` means the playback budget stopped discovery
-or inspection before a definitive answer. Candidates interrupted by the deadline are not
-quarantined.
-
-Compare these alongside `candidateCount` and the final outcome to distinguish search
-coverage from cache misses or failed inspection. Reused selections do not run discovery
-and therefore omit this diagnostics object. The Worker still cannot observe whether
-Stremio ultimately plays bytes after a successful CDN redirect.

@@ -15,9 +15,9 @@ import { Route as HouseholdsSecretIndexRouteImport } from './routes/households.$
 import { Route as HouseholdsSecretAddProgrammesRouteImport } from './routes/households.$secret.add-programmes'
 import { Route as HouseholdsSecretApprovedLibraryRouteImport } from './routes/households.$secret.approved-library'
 import { Route as HouseholdsSecretMovieChannelRouteImport } from './routes/households.$secret.movie-channel'
-import { Route as HouseholdsSecretOnboardingRouteImport } from './routes/households.$secret.onboarding'
 import { Route as HouseholdsSecretSettingsRouteImport } from './routes/households.$secret.settings'
 import { Route as HouseholdsSecretTvChannelRouteImport } from './routes/households.$secret.tv-channel'
+import { Route as HouseholdsSecretOnboardingRouteImport } from './routes/households.$secret_.onboarding'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -52,12 +52,6 @@ const HouseholdsSecretMovieChannelRoute =
     path: '/movie-channel',
     getParentRoute: () => HouseholdsSecretRoute,
   } as any)
-const HouseholdsSecretOnboardingRoute =
-  HouseholdsSecretOnboardingRouteImport.update({
-    id: '/onboarding',
-    path: '/onboarding',
-    getParentRoute: () => HouseholdsSecretRoute,
-  } as any)
 const HouseholdsSecretSettingsRoute =
   HouseholdsSecretSettingsRouteImport.update({
     id: '/settings',
@@ -70,6 +64,12 @@ const HouseholdsSecretTvChannelRoute =
     path: '/tv-channel',
     getParentRoute: () => HouseholdsSecretRoute,
   } as any)
+const HouseholdsSecretOnboardingRoute =
+  HouseholdsSecretOnboardingRouteImport.update({
+    id: '/households/$secret_/onboarding',
+    path: '/households/$secret/onboarding',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -77,9 +77,9 @@ export interface FileRoutesByFullPath {
   '/households/$secret/add-programmes': typeof HouseholdsSecretAddProgrammesRoute
   '/households/$secret/approved-library': typeof HouseholdsSecretApprovedLibraryRoute
   '/households/$secret/movie-channel': typeof HouseholdsSecretMovieChannelRoute
-  '/households/$secret/onboarding': typeof HouseholdsSecretOnboardingRoute
   '/households/$secret/settings': typeof HouseholdsSecretSettingsRoute
   '/households/$secret/tv-channel': typeof HouseholdsSecretTvChannelRoute
+  '/households/$secret/onboarding': typeof HouseholdsSecretOnboardingRoute
   '/households/$secret/': typeof HouseholdsSecretIndexRoute
 }
 export interface FileRoutesByTo {
@@ -87,9 +87,9 @@ export interface FileRoutesByTo {
   '/households/$secret/add-programmes': typeof HouseholdsSecretAddProgrammesRoute
   '/households/$secret/approved-library': typeof HouseholdsSecretApprovedLibraryRoute
   '/households/$secret/movie-channel': typeof HouseholdsSecretMovieChannelRoute
-  '/households/$secret/onboarding': typeof HouseholdsSecretOnboardingRoute
   '/households/$secret/settings': typeof HouseholdsSecretSettingsRoute
   '/households/$secret/tv-channel': typeof HouseholdsSecretTvChannelRoute
+  '/households/$secret/onboarding': typeof HouseholdsSecretOnboardingRoute
   '/households/$secret': typeof HouseholdsSecretIndexRoute
 }
 export interface FileRoutesById {
@@ -99,9 +99,9 @@ export interface FileRoutesById {
   '/households/$secret/add-programmes': typeof HouseholdsSecretAddProgrammesRoute
   '/households/$secret/approved-library': typeof HouseholdsSecretApprovedLibraryRoute
   '/households/$secret/movie-channel': typeof HouseholdsSecretMovieChannelRoute
-  '/households/$secret/onboarding': typeof HouseholdsSecretOnboardingRoute
   '/households/$secret/settings': typeof HouseholdsSecretSettingsRoute
   '/households/$secret/tv-channel': typeof HouseholdsSecretTvChannelRoute
+  '/households/$secret_/onboarding': typeof HouseholdsSecretOnboardingRoute
   '/households/$secret/': typeof HouseholdsSecretIndexRoute
 }
 export interface FileRouteTypes {
@@ -112,9 +112,9 @@ export interface FileRouteTypes {
     | '/households/$secret/add-programmes'
     | '/households/$secret/approved-library'
     | '/households/$secret/movie-channel'
-    | '/households/$secret/onboarding'
     | '/households/$secret/settings'
     | '/households/$secret/tv-channel'
+    | '/households/$secret/onboarding'
     | '/households/$secret/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -122,9 +122,9 @@ export interface FileRouteTypes {
     | '/households/$secret/add-programmes'
     | '/households/$secret/approved-library'
     | '/households/$secret/movie-channel'
-    | '/households/$secret/onboarding'
     | '/households/$secret/settings'
     | '/households/$secret/tv-channel'
+    | '/households/$secret/onboarding'
     | '/households/$secret'
   id:
     | '__root__'
@@ -133,15 +133,16 @@ export interface FileRouteTypes {
     | '/households/$secret/add-programmes'
     | '/households/$secret/approved-library'
     | '/households/$secret/movie-channel'
-    | '/households/$secret/onboarding'
     | '/households/$secret/settings'
     | '/households/$secret/tv-channel'
+    | '/households/$secret_/onboarding'
     | '/households/$secret/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   HouseholdsSecretRoute: typeof HouseholdsSecretRouteWithChildren
+  HouseholdsSecretOnboardingRoute: typeof HouseholdsSecretOnboardingRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -188,13 +189,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof HouseholdsSecretMovieChannelRouteImport
       parentRoute: typeof HouseholdsSecretRoute
     }
-    '/households/$secret/onboarding': {
-      id: '/households/$secret/onboarding'
-      path: '/onboarding'
-      fullPath: '/households/$secret/onboarding'
-      preLoaderRoute: typeof HouseholdsSecretOnboardingRouteImport
-      parentRoute: typeof HouseholdsSecretRoute
-    }
     '/households/$secret/settings': {
       id: '/households/$secret/settings'
       path: '/settings'
@@ -209,6 +203,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof HouseholdsSecretTvChannelRouteImport
       parentRoute: typeof HouseholdsSecretRoute
     }
+    '/households/$secret_/onboarding': {
+      id: '/households/$secret_/onboarding'
+      path: '/households/$secret/onboarding'
+      fullPath: '/households/$secret/onboarding'
+      preLoaderRoute: typeof HouseholdsSecretOnboardingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -216,7 +217,6 @@ interface HouseholdsSecretRouteChildren {
   HouseholdsSecretAddProgrammesRoute: typeof HouseholdsSecretAddProgrammesRoute
   HouseholdsSecretApprovedLibraryRoute: typeof HouseholdsSecretApprovedLibraryRoute
   HouseholdsSecretMovieChannelRoute: typeof HouseholdsSecretMovieChannelRoute
-  HouseholdsSecretOnboardingRoute: typeof HouseholdsSecretOnboardingRoute
   HouseholdsSecretSettingsRoute: typeof HouseholdsSecretSettingsRoute
   HouseholdsSecretTvChannelRoute: typeof HouseholdsSecretTvChannelRoute
   HouseholdsSecretIndexRoute: typeof HouseholdsSecretIndexRoute
@@ -226,7 +226,6 @@ const HouseholdsSecretRouteChildren: HouseholdsSecretRouteChildren = {
   HouseholdsSecretAddProgrammesRoute: HouseholdsSecretAddProgrammesRoute,
   HouseholdsSecretApprovedLibraryRoute: HouseholdsSecretApprovedLibraryRoute,
   HouseholdsSecretMovieChannelRoute: HouseholdsSecretMovieChannelRoute,
-  HouseholdsSecretOnboardingRoute: HouseholdsSecretOnboardingRoute,
   HouseholdsSecretSettingsRoute: HouseholdsSecretSettingsRoute,
   HouseholdsSecretTvChannelRoute: HouseholdsSecretTvChannelRoute,
   HouseholdsSecretIndexRoute: HouseholdsSecretIndexRoute,
@@ -238,16 +237,18 @@ const HouseholdsSecretRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   HouseholdsSecretRoute: HouseholdsSecretRouteWithChildren,
+  HouseholdsSecretOnboardingRoute: HouseholdsSecretOnboardingRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
 
 import type { getRouter } from './router.tsx'
-import type { createStart } from '@tanstack/react-start'
+import type { startInstance } from './start.ts'
 declare module '@tanstack/react-start' {
   interface Register {
     ssr: true
     router: Awaited<ReturnType<typeof getRouter>>
+    config: Awaited<ReturnType<typeof startInstance.getOptions>>
   }
 }
