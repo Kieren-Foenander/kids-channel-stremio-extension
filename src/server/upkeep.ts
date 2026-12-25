@@ -28,7 +28,7 @@ import * as Tv from "./tv"
  * Each takes a few queries, and Cloudflare's free plan allows a Worker fifty each time it runs. So these
  * jobs do a little at a time, and never in the same run as another (`scheduled` in src/server.ts).
  */
-const SHOWS_CHECKED = 12
+const SHOWS_CHECKED = 4
 
 const TORRENTS_TIDIED = 12
 

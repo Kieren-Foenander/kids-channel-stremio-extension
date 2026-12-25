@@ -37,6 +37,9 @@ import listUnavailable from "./sql/tv/unavailable.sql"
 /** How long an episode without a source is left alone. It stays put off after that, until it plays. */
 const RETRY_MINUTES = 5
 
+/** How long after its last change a Channel may still be playing somewhere. */
+const IN_USE_HOURS = 3
+
 class Moved extends Data.TaggedError("Moved")<{}> {}
 
 interface ProgressChange {
@@ -153,7 +156,8 @@ export const refresh = (channel: Channel) => rebuild(channel)
 
 /**
  * The schedule for Stremio to play, when someone opens the Channel. Stremio plays on through the list it
- * gets here, so this is the moment to bring a show back that had been waiting for an episode.
+ * gets here, so this is the moment to bring a show back that had been waiting for an episode. Not while
+ * another device may be playing: the list that one opened would no longer match, and episodes be left out.
  */
 export const open = (channel: Channel) =>
   Effect.gen(function* () {
@@ -162,6 +166,10 @@ export const open = (channel: Channel) =>
         const snapshot = yield* read(channel)
 
         if (!snapshot.state || !isLopsided(snapshot.slots, snapshot.shows)) return
+
+        const quietSince = DateTime.formatIso(DateTime.subtract(yield* DateTime.now, { hours: IN_USE_HOURS }))
+
+        if ((snapshot.state.changedAt ?? "") > quietSince) return
 
         const slots = rebuilt(snapshot, snapshot.state.seed)
 
@@ -292,7 +300,15 @@ export const isWaitingForAnother = (channel: Channel, videoId: string) =>
 
     const snapshot = yield* read(channel)
     const stuck = waitingShows(snapshot)
-    const canAnotherPlay = snapshot.shows.some(({ videoIds: [next] }) => next !== undefined && !snapshot.unavailable.has(next))
+    const playing = snapshot.slots.slice(0, 1).find((slot) => !snapshot.unavailable.has(slot.videoId))?.videoId
+
+    // The episode playing now does not count: a show at its last one has nothing after it.
+    const canAnotherPlay = snapshot.shows.some(({ videoIds: [next, after] }) => {
+      const upcoming = next === playing ? after : next
+
+      return upcoming !== undefined && !snapshot.unavailable.has(upcoming)
+    })
+
     const isNext = stuck.some(({ videoIds: [, after] }) => after === videoId)
     const isListed = snapshot.slots.some((slot) => slot.videoId === videoId)
 

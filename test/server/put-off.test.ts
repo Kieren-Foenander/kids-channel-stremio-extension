@@ -31,11 +31,18 @@ const open = async (): Promise<ReadonlyArray<{ readonly id: string; readonly url
   return meta.videos.map((video: { id: string; streams: ReadonlyArray<{ url: string }> }) => ({ id: video.id, url: video.streams[0]?.url }))
 }
 
-/** Plays the first of the list one after another, and answers what was served. */
-const watch = async (programmes: number) => {
+/** A second device opens the Channel, and plays nothing. */
+const openElsewhere = async () => {
+  await open()
+}
+
+/** One evening: plays the first of the list one after another, and answers what was served. A second device may do something before each. */
+const watch = async (programmes: number, meanwhile: () => Promise<void> = async () => {}) => {
   const served: Array<string> = []
 
   for (const { id: videoId, url } of (await open()).slice(0, programmes)) {
+    await meanwhile()
+
     const { status } = await home.ask(url)
 
     expect([200, 302], videoId).toContain(status)
@@ -175,4 +182,29 @@ describe("episodes without a source", () => {
       expect([200, 302]).toContain((await home.ask(url)).status)
     }
   })
+  it("do not stop a Channel when the other show plays its last episode", async () => {
+    addShow(server, "tt2", "Short", 1)
+    addSource(server, "tt2:1:1")
+    await addShows(1, new Set(["tt1:1:1"]))
+    await approve(home, "show", "tt2")
+
+    const list = await open()
+    const statuses: Array<number> = []
+
+    for (const { url } of list.slice(0, 8)) statuses.push((await home.ask(url)).status)
+
+    expect(statuses.filter((status) => status === 302).length).toBeGreaterThan(5)
+  })
+
+  it.each([5, 8, 12])("leave nothing out among %i shows when a second device opens the Channel", async (shows) => {
+    const missing = new Set(everyEpisode(shows).filter((videoId) => pick(`missing ${videoId}`, 12) === 0))
+    const served: Array<string> = []
+
+    await addShows(shows, missing)
+
+    for (let evening = 0; evening < 5; evening += 1) served.push(...(await watch(10, openElsewhere)))
+
+    expect(leftOut(served, missing)).toEqual([])
+    expect(served.length).toBeGreaterThan(25)
+  }, 60_000)
 })

@@ -1,6 +1,7 @@
 -- Every change to a TV Channel's schedule now checks that nobody else changed it first, as Movie
 -- Channels already do with their own revision.
 ALTER TABLE channel_state ADD COLUMN revision INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE channel_state ADD COLUMN changed_at TEXT;
 
 -- Whether this app added the torrent to the TorBox account. Only those are ever deleted there.
 -- Rows from before this column count as not ours: they expire within a day.
