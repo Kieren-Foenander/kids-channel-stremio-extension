@@ -125,7 +125,13 @@ export class Outside {
 
   private cinemeta(url: URL): Response {
     const [, resource, type, last = ""] = url.pathname.split("/")
-    const meta = (id: string, title: FakeTitle) => ({ id, ...title })
+
+    // Nearly every real show has an episode without a date.
+    const meta = (id: string, title: FakeTitle) => ({
+      id,
+      ...title,
+      ...(title.videos && { videos: [...title.videos, { id: `${id}:0:1`, season: 0, episode: 1, name: "Undated", released: null }] }),
+    })
 
     if (resource === "meta") {
       const id = last.replace(/\.json$/, "")
@@ -141,7 +147,13 @@ export class Outside {
     const found = this.sources.filter((source) => source.imdbId === url.searchParams.get("ImdbId"))
 
     return Response.json(
-      found.map(({ title, hash, seasons, episodes }) => ({ raw_title: title, info_hash: hash, resolution: "1080p", seasons, episodes })),
+      found.map(({ title, hash, seasons, episodes }) => ({
+        raw_title: title,
+        info_hash: hash,
+        resolution: "1080p",
+        seasons: seasons && [...seasons, null],
+        episodes: episodes && [...episodes, null],
+      })),
     )
   }
 
@@ -202,7 +214,7 @@ export class Outside {
       data: {
         id: torrent.id,
         download_state: isCached ? "cached" : state,
-        files,
+        files: files.length > 0 ? [...files, { id: null, name: null }] : files,
         progress: isCached ? 1 : progress,
         download_speed: speed,
         download_present: isCached,

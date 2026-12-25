@@ -38,7 +38,7 @@ const answerTo = (path: string, authorization: string | undefined) => {
   if (path.startsWith("/catalog/movie/")) return { status: 200, body: { metas: movies } }
 
   if (path === `/meta/series/${show.id}.json`) {
-    return { status: 200, body: { meta: { ...show, videos: [episode(1, 1), episode(1, 2), episode(2, 1), episode(2, 2)] } } }
+    return { status: 200, body: { meta: { ...show, videos: [episode(1, 1), episode(1, 2), episode(2, 1), episode(2, 2), { ...episode(0, 1), released: null }] } } }
   }
 
   const movie = movies.find(({ id }) => path === `/meta/movie/${id}.json`)

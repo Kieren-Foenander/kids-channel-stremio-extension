@@ -53,7 +53,7 @@ export function ApproveDialog({ title, isApproved, onApproved, onClose }: Approv
         <>
           {details ? <p className="text-xs leading-relaxed">{details}</p> : null}
           <p className="mt-2 max-h-[min(40vh,18rem)] overflow-y-auto leading-relaxed text-foreground">
-            {title.description ?? "No description is available."}
+            {show.data?.description ?? title.description ?? "No description is available."}
           </p>
         </>
       }
