@@ -67,7 +67,7 @@ describe("a Household", { platforms: ["web"] }, () => {
     await pin.fill(OTHER_PIN)
     await confirmation.fill("delete")
     await screen.getByTestId(testIds.dialog.confirm).tap()
-    await expect(confirmation).toHaveAttribute("data-state", FIELD_STATES.refused)
+    await expect(screen.getByTestId(testIds.field.error(testIds.settings.deleteConfirmation))).toHaveAttribute("data-state", FIELD_STATES.refused)
 
     await confirmation.fill("DELETE")
     await screen.getByTestId(testIds.dialog.confirm).tap()
