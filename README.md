@@ -56,11 +56,12 @@ bun run deploy                               # your own stage
 bun run deploy --stage prod                  # the live app
 ```
 
-A push to `master` runs the checks and deploys `prod`. A pull request from a branch of this repository gets its own preview, removed when it closes. The workflows need three repository secrets:
+A push to `master` runs the checks and deploys `prod`. A pull request from a branch of this repository gets its own preview, removed when it closes. The workflows need two repository secrets:
 
 - `CLOUDFLARE_API_TOKEN`, with these account permissions: Workers Scripts, D1 and Secrets Store (all Edit), and Account Settings (Read).
 - `CLOUDFLARE_ACCOUNT_ID`.
-- `CONFIG_SECRET`, which signs Parent sessions and seals the stored TorBox tokens. **It must be the value the live app already uses**: with another, every family has to connect TorBox again.
+
+`CONFIG_SECRET` signs Parent sessions and seals the stored TorBox tokens. The live Worker holds its own, set outside Alchemy, and a deploy leaves it alone. **Don't replace it**: with another, every family has to connect TorBox again. Cloudflare can't show it either.
 
 ## Security
 

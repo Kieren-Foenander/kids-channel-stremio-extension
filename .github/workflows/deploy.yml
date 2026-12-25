@@ -45,20 +45,21 @@ jobs:
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
-      # Another secret would lock every family out of its stored TorBox token, and nothing else would tell.
-      - name: Check the secret is the live one
-        run: bun tools/check-secret.ts
+      # The live Worker holds its own CONFIG_SECRET (see alchemy.run.ts). Without one, no family could sign in.
+      - name: Check that the live Worker has its secret
+        run: >-
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/kids-channels/secrets"
+          | jq -e 'any(.result[]; .name == "CONFIG_SECRET")'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CONFIG_SECRET: ${{ secrets.CONFIG_SECRET }}
       # --adopt lets Alchemy take over what Wrangler made. Take it out once a deploy has gone through.
       - name: Deploy
         run: bun run deploy --stage "$STAGE" --yes --adopt
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CONFIG_SECRET: ${{ secrets.CONFIG_SECRET }}
 
   # Pull requests from forks and from Dependabot get no secrets, so they get checks (ci.yml) but no preview.
   # A skipped job counts as passed, so this required check does not hold them up.

@@ -30,8 +30,11 @@ const database = (names: Names) =>
     Alchemy.RemovalPolicy.protect(names !== null),
   )
 
-// Signs Parent sessions and seals the stored TorBox tokens. With another value than the live one,
-// every Household would have to connect TorBox again.
+/**
+ * Signs Parent sessions and seals the stored TorBox tokens. The live Worker already holds its own, and
+ * Cloudflare never shows it again, so it is not declared there: Alchemy leaves a secret alone that it did
+ * not put there itself. Declaring it for prod and taking it out again would delete it.
+ */
 const secret = Config.Redacted("CONFIG_SECRET")
 
 // Set by tools/e2e/serve.ts: the browser tests stand in for Cinemeta, TorBox and the torrent indexes.
@@ -45,12 +48,11 @@ const bindings = (names: Names) => ({
   }),
   // Making Households and trying PINs, per address or Household. src/server/households.ts counts PINs itself too.
   ATTEMPTS: Cloudflare.RateLimit("Attempts", { namespaceId: 1001, simple: { limit: 10, period: 60 } }),
-  CONFIG_SECRET: secret,
   STUB_ORIGIN: stubOrigin,
 })
 
 /** The bindings the Worker is given. src/env.d.ts makes them the type of `env`. */
-export type WebsiteEnv = Cloudflare.InferEnv<ReturnType<typeof bindings>>
+export type WebsiteEnv = Cloudflare.InferEnv<ReturnType<typeof bindings> & { readonly CONFIG_SECRET: typeof secret }>
 
 export default Alchemy.Stack(
   "KidsChannels",
@@ -69,7 +71,7 @@ export default Alchemy.Stack(
       // src/server.ts answers Stremio and leaves the Parent Page to TanStack Start.
       main: "src/server.ts",
       compatibility: { date: "2026-11-01", flags: ["nodejs_compat", "global_fetch_strictly_public"] },
-      env: bindings(names),
+      env: names ? bindings(names) : { ...bindings(names), CONFIG_SECRET: secret },
       // Every five minutes, in turn: prepare what plays next, look for new episodes, delete old torrents. Daily: old rows. See `scheduled` in src/server.ts.
       crons: ["*/5 * * * *", "0 3 * * *"],
       // Traces stay off: they record the addresses the Worker fetches, and TorBox takes its token in one.
