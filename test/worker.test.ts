@@ -7,7 +7,7 @@ import {
 } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { storeTorBoxCredential } from "../src/torbox-credentials";
-import { reconcileMovieChannel } from "../src/movie-channel";
+import { reconcileMovieChannel, requestMovieSignOff } from "../src/movie-channel";
 import { issueStreamToken } from "../src/secrets";
 import { deleteHousehold } from "../src/households";
 import {
@@ -2290,6 +2290,45 @@ describe("Movie Channel rotation and sign-off", () => {
     expect(new Set(selected)).toEqual(new Set(["tt8000001", "tt8000002", "tt8000003"]));
   });
 
+  it("shuffles movies approved one at a time instead of playing them in approval order", async () => {
+    const { created, channelId } = await arrangeMovies(1);
+    await reconcileMovieChannel(env.DB, created.householdId, channelId, "approval-order-seed");
+    for (let movie = 2; movie <= 20; movie += 1) {
+      const id = `movie-${String(movie).padStart(2, "0")}`;
+      await env.DB.batch([
+        env.DB.prepare(`INSERT INTO approved_programmes
+          (id, household_id, imdb_id, content_type, title, genres_json, approved_at)
+          VALUES (?, ?, ?, 'movie', ?, '[]', '2026-01-01')`).bind(id, created.householdId, `tt81000${movie}`, id),
+        env.DB.prepare("INSERT INTO channel_assignments (channel_id, programme_id, created_at) VALUES (?, ?, '2026-01-01')")
+          .bind(channelId, id),
+      ]);
+      await reconcileMovieChannel(env.DB, created.householdId, channelId);
+    }
+    const { results } = await env.DB.prepare(`SELECT programme_id FROM movie_rotation
+      WHERE channel_id = ? AND cycle = 0 ORDER BY position`).bind(channelId).all<{ programme_id: string }>();
+    const order = results.map((movie) => movie.programme_id);
+    expect(new Set(order).size).toBe(20);
+    expect(order[0]).toBe("movie-1");
+    const followOns = order.slice(1).filter((id, index) =>
+      Number(id.slice(6)) === Number(order[index].slice(6)) + 1).length;
+    expect(followOns).toBeLessThan(6);
+  });
+
+  it.each([2, 3, 4, 9])("leaves half of a %i-movie library between two showings of a movie", async (count) => {
+    const { created, channelId } = await arrangeMovies(count);
+    const played: string[] = [];
+    for (let turn = 0; turn < count * 4; turn += 1) {
+      const current = await reconcileMovieChannel(env.DB, created.householdId, channelId);
+      if (!current) throw new Error("the Channel has no movie");
+      played.push(current.programmeId);
+      await requestMovieSignOff(env.DB, created.householdId, channelId, current.cycle, current.position);
+    }
+    for (const [turn, movie] of played.entries()) {
+      const next = played.indexOf(movie, turn + 1);
+      if (next !== -1) expect(next - turn).toBeGreaterThan(Math.floor(count / 2));
+    }
+  });
+
   it("adds one movie with bounded rotation mutations regardless of library size", async () => {
     const { created, channelId } = await arrangeMovies(100);
     await reconcileMovieChannel(env.DB, created.householdId, channelId, "bounded-rotation-seed");
@@ -2321,13 +2360,16 @@ describe("Movie Channel rotation and sign-off", () => {
 
     await reconcileMovieChannel(instrumented, created.householdId, channelId, "bounded-rotation-seed");
 
-    expect(mutations).toHaveLength(3);
+    expect(mutations.length).toBeLessThanOrEqual(4);
     expect(mutations.some((query) => query.startsWith("DELETE FROM movie_rotation"))).toBe(false);
     const after = await env.DB.prepare(`SELECT position, programme_id FROM movie_rotation
       WHERE household_id = ? AND cycle = 0 ORDER BY position`).bind(created.householdId)
       .all<{ position: number; programme_id: string }>();
-    expect(after.results.slice(0, before.results.length)).toEqual(before.results);
-    expect(after.results.at(-1)).toEqual({ position: 100, programme_id: "movie-101" });
+    expect(after.results.map((movie) => movie.position)).toEqual(Array.from({ length: 101 }, (_, index) => index));
+    expect(after.results[0]).toEqual(before.results[0]);
+    const moved = before.results.filter((movie, index) => after.results[index].programme_id !== movie.programme_id);
+    expect(moved.length).toBeLessThanOrEqual(1);
+    expect(after.results.filter((movie) => movie.programme_id === "movie-101")).toHaveLength(1);
   });
 
   it("shows the Current Programme, remaining rotation, and snapshot history only to the Parent", async () => {

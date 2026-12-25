@@ -72,6 +72,29 @@ function shuffled(movies: MovieRow[], seed: string, cycle: number): MovieRow[] {
   return result;
 }
 
+/** The order of a new cycle. The half of the library played most recently goes last, so a
+ * movie from the end of one cycle cannot come straight back at the start of the next. */
+async function nextCycleOrder(
+  db: D1Database,
+  householdId: string,
+  channelId: string,
+  movies: MovieRow[],
+  currentState: MovieStateRow,
+): Promise<MovieRow[]> {
+  const played = await db.prepare(`SELECT programme_id FROM movie_rotation
+    WHERE household_id = ? AND channel_id = ? AND cycle = ?
+    ORDER BY position DESC LIMIT ?`)
+    .bind(householdId, channelId, currentState.cycle, Math.floor(movies.length / 2))
+    .all<{ programme_id: string }>();
+  const recent = new Set(played.results.map((movie) => movie.programme_id));
+  const nextCycle = currentState.cycle + 1;
+  const seed = currentState.selection_seed;
+  return [
+    ...shuffled(movies.filter((movie) => !recent.has(movie.programme_id)), seed, nextCycle),
+    ...shuffled(movies.filter((movie) => recent.has(movie.programme_id)), seed, nextCycle),
+  ];
+}
+
 async function approvedMovies(db: D1Database, householdId: string, channelId: string): Promise<MovieRow[]> {
   const rows = await db.prepare(`SELECT id AS programme_id, imdb_id, title, description, poster,
       background, release_info, approved_at
@@ -209,17 +232,23 @@ async function synchronizeRotation(db: D1Database, householdId: string, channelI
     if (!currentState) return;
     const [movies, membership] = await Promise.all([
       approvedMovies(db, householdId, channelId),
-      db.prepare(`SELECT position, programme_id FROM movie_rotation
+      db.prepare(`SELECT position, programme_id, consumed_at FROM movie_rotation
         WHERE household_id = ? AND channel_id = ? AND cycle = ?`)
-        .bind(householdId, channelId, currentState.cycle).all<{ position: number; programme_id: string }>(),
+        .bind(householdId, channelId, currentState.cycle)
+        .all<{ position: number; programme_id: string; consumed_at: string | null }>(),
     ]);
     const present = new Set(membership.results.map((movie) => movie.programme_id));
     const additions = movies.filter((movie) => !present.has(movie.programme_id));
     if (additions.length === 0) return;
 
-    // Keep every existing coordinate stable: sign-off URLs embed cycle and position, and
-    // rewriting the complete tail makes sequential approvals quadratic. Newly approved
-    // movies join the end of this cycle in deterministic approval order, before any repeat.
+    // A newly approved movie takes a random unplayed slot, and the movie that was there moves
+    // to the end. Appending instead would play a library in the order it was approved. Only
+    // future slots change, because the current sign-off URL embeds its cycle and position, and
+    // each approval writes two rows however large the library is.
+    const slots = membership.results
+      .filter((movie) => movie.consumed_at === null && movie.position > currentState.current_position)
+      .map((movie) => movie.position)
+      .sort((left, right) => left - right);
     const finalPosition = membership.results.reduce(
       (maximum, movie) => Math.max(maximum, movie.position),
       currentState.current_position,
@@ -231,10 +260,17 @@ async function synchronizeRotation(db: D1Database, householdId: string, channelI
       claimMutation(db, householdId, channelId, currentState.revision, owner, now),
     ];
     for (const [offset, movie] of additions.entries()) {
+      const end = finalPosition + offset + 1;
+      slots.push(end);
+      const slot = slots[stableIndex(currentState.selection_seed, currentState.cycle, end, slots.length)];
+      if (slot !== end) {
+        statements.push(db.prepare(`UPDATE movie_rotation SET position = ?
+          WHERE household_id = ? AND channel_id = ? AND cycle = ? AND position = ? AND ${owns.sql}`)
+          .bind(end, householdId, channelId, currentState.cycle, slot, ...owns.values));
+      }
       statements.push(db.prepare(`INSERT INTO movie_rotation (household_id, channel_id, cycle, position, programme_id)
         SELECT ?, ?, ?, ?, ? WHERE ${owns.sql}`)
-        .bind(householdId, channelId, currentState.cycle, finalPosition + offset + 1,
-          movie.programme_id, ...owns.values));
+        .bind(householdId, channelId, currentState.cycle, slot, movie.programme_id, ...owns.values));
     }
     statements.push(db.prepare(`UPDATE movie_channel_state SET revision = revision + 1
       WHERE household_id = ? AND channel_id = ? AND cycle = ? AND current_position = ? AND revision = ? AND ${owns.sql}`)
@@ -281,7 +317,7 @@ async function selectValidCurrent(db: D1Database, householdId: string, channelId
     const remaining = await remainingRows(db, householdId, channelId, currentState);
     const nextCycle = remaining.length > 0 ? currentState.cycle : currentState.cycle + 1;
     const nextPosition = remaining[0]?.position ?? 0;
-    const nextRotation = remaining.length > 0 ? [] : shuffled(movies, currentState.selection_seed, nextCycle);
+    const nextRotation = remaining.length > 0 ? [] : await nextCycleOrder(db, householdId, channelId, movies, currentState);
     const nextMovie = remaining[0] ?? nextRotation[0];
     if (!nextMovie) return null;
     const owner = crypto.randomUUID();
@@ -426,7 +462,7 @@ export async function requestMovieSignOff(
     const remaining = await remainingRows(db, householdId, channelId, currentState);
     const nextCycle = remaining.length > 0 ? currentState.cycle : currentState.cycle + 1;
     const nextPosition = remaining[0]?.position ?? 0;
-    const nextRotation = remaining.length > 0 ? [] : shuffled(movies, currentState.selection_seed, nextCycle);
+    const nextRotation = remaining.length > 0 ? [] : await nextCycleOrder(db, householdId, channelId, movies, currentState);
     const nextMovie = remaining[0] ?? nextRotation[0];
     if (!nextMovie) return;
 

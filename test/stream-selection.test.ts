@@ -1,6 +1,7 @@
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  nameMatchesMovie,
   qualityFromRelease,
   rankCandidates,
   releaseMatchesEpisode,
@@ -121,6 +122,53 @@ beforeEach(async () => {
 });
 
 afterEach(() => vi.useRealTimers());
+
+describe("choosing a movie from a torrent", () => {
+  it.each([
+    ["Toy.Story.1995.1080p.BluRay.x264", "Toy Story", 1995, true],
+    ["01 - Toy Story (1995)", "Toy Story", 1995, true],
+    ["Toy Story 1080p", "Toy Story", 1995, true],
+    ["Toy.Story.2.1999.1080p", "Toy Story", 1995, false],
+    ["Toy.Story.2.1999.1080p", "Toy Story 2", 1999, true],
+    ["Shrek the Third 2007", "Shrek", 2001, false],
+    ["Aladdin 1992 1080p", "Aladdin", 2019, false],
+    ["A.Bugs.Life.1998", "A Bug's Life", 1998, true],
+    ["12 Angry Men 1957", "12 Angry Men", 1957, true],
+    ["Monsters, Inc. (2001)", "Monsters, Inc.", 2001, true],
+  ])("%s against %s (%i): %s", (name, title, year, expected) => {
+    expect(nameMatchesMovie(name, title, year)).toBe(expected);
+  });
+
+  const sequel = { id: 2, name: "Example Collection/Example.Movie.2.2026.1080p.mkv", size: 9_000 };
+  it.each([
+    ["the requested film, not the largest, from a collection",
+      [{ id: 1, name: "Example Collection/Example.Movie.2024.1080p.mkv", size: 5_000 }, sequel], 1],
+    ["a film named only by its folder",
+      [{ id: 1, name: "Example Collection/Example Movie (2024)/film.mkv", size: 5_000 }, sequel], 1],
+    ["the only full-length file, whatever its name",
+      [{ id: 1, name: "abc.mkv", size: 5_000 }, { id: 2, name: "trailer.mkv", size: 50 }], 1],
+    ["nothing when no film in a collection is recognised",
+      [{ id: 1, name: "Example Collection/Other.2020.mkv", size: 5_000 }, sequel], null],
+  ])("plays %s", async (_label, files, expected) => {
+    await env.DB.prepare(`INSERT INTO approved_programmes
+      (id, household_id, imdb_id, content_type, title, release_info, genres_json, approved_at)
+      VALUES ('movie', 'household', 'tt7654321', 'movie', 'Example Movie', '2024', '[]', 'now')`).run();
+    const hash = "d".repeat(40);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.startsWith("https://zilean.test/")) {
+        return Response.json([{ info_hash: hash, raw_title: "Example Movie Collection 1080p" }]);
+      }
+      if (url.startsWith("https://knaben.test/")) return Response.json({ hits: [] });
+      if (url.includes("/checkcached")) return torBox([{ hash }]);
+      if (url.includes("/createtorrent")) return torBox({ torrent_id: 7 });
+      if (url.includes("/mylist")) return torBox(torrent(7, hash, files, true, 1));
+      return torBox(null);
+    });
+    const selection = await selectCachedStream(env.DB, "household", "movie", "tt7654321", "tb-token", selectionEnv);
+    expect(selection?.fileId ?? null).toBe(expected);
+  });
+});
 
 describe("stream candidate parsing and ranking", () => {
   it("recognises common episode and quality forms", () => {
