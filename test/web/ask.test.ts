@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { ask, messageFor, RefusedError } from "~/lib/ask"
 
-const refuse = (isLocked: boolean) => ask(Promise.resolve({ ok: false, message: "That PIN is not right.", isLocked }))
+const refuse = (isLocked: boolean) => ask(Promise.resolve({ ok: false, message: "That PIN is not right.", isLocked, isFault: false }))
 
 describe("ask", () => {
   it("gives the value of an answer", async () => {
@@ -17,7 +17,7 @@ describe("ask", () => {
 describe("messageFor", () => {
   it("shows a refusal in the server's words, and any other failure in the page's own", () => {
     expect(messageFor(null, "Try again.")).toBe("")
-    expect(messageFor(new RefusedError("Too many attempts.", false), "Try again.")).toBe("Too many attempts.")
+    expect(messageFor(new RefusedError("Too many attempts.", { isLocked: false, isFault: false }), "Try again.")).toBe("Too many attempts.")
     expect(messageFor(new TypeError("Failed to fetch"), "Try again.")).toBe("Try again.")
   })
 })

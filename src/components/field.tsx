@@ -1,4 +1,4 @@
-import { type ComponentProps, type ReactNode, useId } from "react"
+import { type ComponentProps, type ReactNode, useEffect, useId, useRef } from "react"
 import { FIELD_STATES, testIds } from "~/domain/test-ids"
 import { PIN_LENGTH } from "~/lib/checks"
 import { cn } from "~/lib/cn"
@@ -17,6 +17,12 @@ interface FieldProps extends Omit<ComponentProps<"input">, "id"> {
 /** An input with its label and what is wrong with what was typed. */
 export function Field({ label, error, testId, help, note, className, ...props }: FieldProps) {
   const id = useId()
+  const input = useRef<HTMLInputElement>(null)
+
+  // Of the fields a form was sent back for, the first is where the Parent goes on.
+  useEffect(() => {
+    if (error !== "" && input.current?.form?.querySelector("[aria-invalid=true]") === input.current) input.current?.focus()
+  }, [error])
 
   return (
     <div>
@@ -29,6 +35,7 @@ export function Field({ label, error, testId, help, note, className, ...props }:
         </p>
       ) : null}
       <Input
+        ref={input}
         id={id}
         aria-invalid={error !== ""}
         aria-describedby={`${id}-help ${id}-note ${id}-error`}

@@ -100,6 +100,7 @@ describe("deleting a Household", () => {
     await server.run(Access.remove(home, PIN, "198.51.100.1"))
     await server.settle()
 
+    expect(server.stopped).toContain(server.runs.at(-1)?.runId)
     expect(server.outside.torrents).toEqual([])
     expect((await home.ask("manifest.json")).status).toBe(404)
 

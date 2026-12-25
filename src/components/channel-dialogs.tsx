@@ -68,7 +68,11 @@ interface CreateChannelDialogProps {
 
 export function CreateChannelDialog({ type, onCreated, onClose }: CreateChannelDialogProps) {
   const { secret } = useHousehold()
-  const create = useChange((name: string) => createChannel({ data: { secret, type, name } }), { onDone: onCreated })
+
+  const create = useChange((name: string) => createChannel({ data: { secret, type, name } }), {
+    channelsAfter: (channels, created) => [...channels, created],
+    onDone: onCreated,
+  })
 
   return <NameDialog title={type === "tv" ? "Create TV Channel" : "Create Movie Channel"} initialName="" change={create} onClose={onClose} />
 }
@@ -83,6 +87,7 @@ export function RenameChannelDialog({ channel, onDone, onClose }: ChannelDialogP
   const { secret } = useHousehold()
 
   const rename = useChange((name: string) => renameChannel({ data: { secret, channelId: channel.id, name } }), {
+    channelsAfter: (channels, _, name) => channels.map((each) => (each.id === channel.id ? { ...each, name: name.trim() } : each)),
     onDone: (_, name) => onDone(`${name.trim()} saved.`),
   })
 
@@ -96,6 +101,8 @@ export function DeleteChannelDialog({ channel, onDone, onClose }: ChannelDialogP
   const leaving = programmes.filter((programme) => programme.isOnlyHere).length
 
   const remove = useChange(() => deleteChannel({ data: { secret, channelId: channel.id } }), {
+    channelsAfter: (channels) => channels.filter((each) => each.id !== channel.id),
+    deletedChannelId: channel.id,
     onDone: () => onDone(`Channel deleted${leaving > 0 ? `; ${counted(leaving, "unassigned programme")} removed` : ""}.`),
   })
 

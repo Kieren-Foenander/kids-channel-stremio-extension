@@ -82,5 +82,3 @@ export const CallInputs = {
   connectTorBox: Schema.Struct({ ...household, token: Token }),
   disconnectTorBox: Schema.Struct(household),
 }
-
-export type CallName = keyof typeof CallInputs

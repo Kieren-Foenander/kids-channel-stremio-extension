@@ -141,6 +141,28 @@ describe("advancing", () => {
     await expectNoGaps()
   })
 
+  it("leaves no episode out when it is undone while the next one starts", async () => {
+    const programmes = [await approve(home, "show", "tt1"), await approve(home, "show", "tt2")]
+    const channel = await home.channel("tv")
+
+    for (let round = 0; round < 10; round += 1) {
+      const [, second = "", third = ""] = await videoIds()
+
+      await server.run(Tv.advanceTo(channel, second))
+      await Promise.allSettled([server.run(Tv.advanceTo(channel, third)), server.run(Tv.undo(channel))])
+      await expectNoGaps()
+
+      const ids = await videoIds()
+
+      for (const id of programmes) {
+        const next = await nextOf(id)
+        const show = next?.split(":")[0] ?? ""
+
+        expect(ids.find((videoId) => videoId.startsWith(`${show}:`))).toBe(next)
+      }
+    }
+  })
+
   it("refuses to undo when nothing has been advanced", async () => {
     await approve(home, "show", "tt1")
 

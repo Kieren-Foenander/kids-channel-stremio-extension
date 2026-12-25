@@ -98,5 +98,3 @@ export const Calls = {
     Effect.andThen(Preparation.stop(id, "Stopped because TorBox was disconnected"), TorBoxAccount.disconnect(id)),
   ),
 }
-
-export type CallOutput<K extends keyof typeof Calls> = Effect.Success<ReturnType<(typeof Calls)[K]>>

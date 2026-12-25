@@ -15,6 +15,8 @@ export function Poster({ title, type, poster, className }: PosterProps) {
       <span aria-hidden="true">{type === "show" ? "Show" : "Movie"}</span>
       {poster ? (
         <img
+          // Another picture gets another element, so one that did not load does not keep the next hidden.
+          key={poster}
           src={poster}
           alt={`${title} poster`}
           className="absolute inset-0 h-full w-full object-cover"

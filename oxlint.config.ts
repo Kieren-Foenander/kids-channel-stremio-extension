@@ -1,22 +1,7 @@
 import { defineConfig } from "oxlint"
 
 export default defineConfig({
-  ignorePatterns: [
-    ".agent/**",
-    ".agents/**",
-    ".claude/**",
-    ".codex/**",
-    ".continue/**",
-    ".cursor/**",
-    ".gemini/**",
-    ".opencode/**",
-    ".pi/**",
-    ".roo/**",
-    ".windsurf/**",
-    "tools/oxlint/anti-slop/**",
-    "src/routeTree.gen.ts",
-    "worker-configuration.d.ts",
-  ],
+  ignorePatterns: ["tools/oxlint/anti-slop/**", "src/routeTree.gen.ts"],
   jsPlugins: [
     { name: "anti-slop", specifier: "./tools/oxlint/anti-slop/index.ts" },
     { name: "anti-slop-effect", specifier: "./tools/oxlint/anti-slop/effect/index.ts" },

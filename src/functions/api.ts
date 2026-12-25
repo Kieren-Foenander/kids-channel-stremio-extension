@@ -19,11 +19,12 @@ import type { App } from "~/server/services"
 /** A failure is an answer here, not an exception, so the page can tell a locked session from a refusal. */
 export type Outcome<A> =
   | { readonly ok: true; readonly value: A }
-  | { readonly ok: false; readonly isLocked: boolean; readonly message: string }
+  | { readonly ok: false; readonly isLocked: boolean; readonly isFault: boolean; readonly message: string }
 
-const refused = (message: string, isLocked = false) => ({ ok: false as const, isLocked, message })
+const refused = (message: string, isLocked = false) => ({ ok: false as const, isLocked, isFault: false, message })
 
-const BROKEN = "Something went wrong. Try again."
+/** Nothing was wrong with what was asked. */
+const FAULT = { ok: false as const, isLocked: false, isFault: true, message: "Something went wrong. Try again." }
 
 const settle = <A>(work: Effect.Effect<A, CallError, App>): Promise<Outcome<A>> =>
   runtime.runPromise(
@@ -31,10 +32,10 @@ const settle = <A>(work: Effect.Effect<A, CallError, App>): Promise<Outcome<A>> 
       Effect.map((value): Outcome<A> => ({ ok: true, value })),
       Effect.catchTags({
         Unauthorized: (error) => Effect.succeed(refused(error.message, true)),
-        SqlError: (error) => Effect.as(Effect.logError("A call failed", error), refused(BROKEN)),
+        SqlError: (error) => Effect.as(Effect.logError("A call failed", error), FAULT),
       }),
       Effect.catch((error) => Effect.succeed(refused(error.message))),
-      Effect.catchCause((cause) => Effect.as(Effect.logError("A call failed", cause), refused(BROKEN))),
+      Effect.catchCause((cause) => Effect.as(Effect.logError("A call failed", cause), FAULT)),
     ),
   )
 

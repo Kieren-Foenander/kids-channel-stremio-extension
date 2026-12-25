@@ -23,7 +23,7 @@ Unlike Stremio's open catalogue or algorithmic kids' profiles, a Channel here is
 - The Parent Page is reached via a private, unrecoverable Household URL; sessions expire after one hour and can be locked.
 - Installation happens once per Household: a Stremio addon (manifest URL) installed on the Stremio account shared by the Household's devices, completed on desktop.
 - Streams are resolved through the Household's encrypted TorBox API token. Kids Channels discovers candidates, checks exact episode files, prefers cached sources, and prepares one uncached series source when necessary.
-- The next twenty scheduled TV episodes are warmed automatically. Schedule changes trigger immediate reconciliation and a periodic safety check repairs expired or missed preparation.
+- The next five episodes of every TV Channel are warmed automatically. Schedule changes trigger immediate reconciliation and a periodic safety check repairs expired or missed preparation.
 - Changes to Channel state require a Stremio restart to take effect.
 
 ## Capabilities and Constraints
@@ -31,7 +31,7 @@ Unlike Stremio's open catalogue or algorithmic kids' profiles, a Channel here is
 - Domain language is fixed in CONTEXT.md: Channel, TV Channel, Movie Channel, Approved Library, Show Progress, Viewing Progress, Current Programme, Channel Schedule, Unavailable Episode, Household, Parent Page, Parent. Use these terms; never the listed avoid-words (admin, account, playlist, queue, watch history, etc.).
 - PIN is six digits, cannot be recovered; no forgotten-PIN flow. Household deletion is permanent and confirmed by typing DELETE.
 - Episode metadata comes from Cinemeta; Unavailable Episodes stay next while the TV Channel temporarily chooses another show.
-- Cloudflare Workers + D1 backend; TanStack Start SPA; shadcn/ui + Tailwind CSS v4 frontend. Theme support (system / light / dark) is a kept commitment.
+- Cloudflare Workers + D1 backend; TanStack Start SPA with its own components on Tailwind CSS v4. Theme support (system / light / dark) is a kept commitment.
 
 ## Brand Commitments
 

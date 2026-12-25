@@ -30,6 +30,8 @@ export type Preparation = NonNullable<Answer<typeof getPreparation>>
 /** Everything of the Household. The session and what Cinemeta answers are kept apart, because no change here touches them. */
 const householdKey = (secret: string) => ["household", secret] as const
 
+const channelsKey = (secret: string) => [...householdKey(secret), "channels"] as const
+
 const POLL_MS = 30_000
 
 const POLL_WHILE_PREPARING_MS = 10_000
@@ -44,7 +46,7 @@ export const useChannels = (type: ChannelType) => {
   const { secret } = useHousehold()
 
   return useQuery({
-    queryKey: [...householdKey(secret), "channels"],
+    queryKey: channelsKey(secret),
     queryFn: () => ask(listChannels({ data: { secret } })),
     select: (channels) => channels.filter((channel) => channel.type === type),
   })
@@ -132,6 +134,10 @@ interface ChangeOptions<A, I> {
   readonly onDone?: (answer: A, input: I) => void
   /** Whether Stremio has to be restarted to show the change. */
   readonly needsRestart?: boolean
+  /** The list of Channels as the change leaves it, so the page need not wait to be told, or do without. */
+  readonly channelsAfter?: (channels: ReadonlyArray<Channel>, answer: A, input: I) => ReadonlyArray<Channel>
+  /** A Channel the change deletes. What was loaded of it is not asked for again. */
+  readonly deletedChannelId?: string
 }
 
 /**
@@ -140,7 +146,7 @@ interface ChangeOptions<A, I> {
  */
 export const useChange = <A, I = void>(
   run: (input: I) => Promise<Outcome<A>>,
-  { onDone, needsRestart = true }: ChangeOptions<A, I> = {},
+  { onDone, needsRestart = true, channelsAfter, deletedChannelId }: ChangeOptions<A, I> = {},
 ) => {
   const queryClient = useQueryClient()
   const { secret, announceRestart } = useHousehold()
@@ -150,8 +156,16 @@ export const useChange = <A, I = void>(
     onSuccess: async (answer, input) => {
       if (needsRestart) announceRestart()
 
+      if (channelsAfter) {
+        queryClient.setQueryData<ReadonlyArray<Channel>>(channelsKey(secret), (channels) => channels && channelsAfter(channels, answer, input))
+      }
+
       onDone?.(answer, input)
-      await queryClient.invalidateQueries({ queryKey: householdKey(secret) })
+
+      await queryClient.invalidateQueries({
+        queryKey: householdKey(secret),
+        predicate: ({ queryKey }) => !queryKey.includes(deletedChannelId),
+      })
     },
   })
 }

@@ -6,7 +6,7 @@ import { ask, messageFor, RefusedError } from "~/lib/ask"
 import { deletionProblems, pinChangeProblems, tokenProblem } from "~/lib/checks"
 import { useHousehold } from "~/lib/household"
 import { useChange, useTorBox } from "~/lib/queries"
-import { closeSession, setSession } from "~/lib/session"
+import { closeSession, openSession } from "~/lib/session"
 import { Field, PinField } from "./field"
 import { done, failed, NO_STATUS, StatusLine } from "./notices"
 import { Button } from "./ui/button"
@@ -111,7 +111,10 @@ export function TorBoxSetting() {
           spellCheck={false}
           value={token}
           testId={testIds.settings.torboxToken}
-          onChange={(event) => setToken(event.target.value)}
+          onChange={(event) => {
+            setToken(event.target.value)
+            setProblem("")
+          }}
         />
         <div className="flex flex-wrap gap-2">
           <Button type="submit" data-testid={testIds.settings.connectTorbox} disabled={isBusy}>
@@ -146,8 +149,8 @@ export function PinSetting() {
 
   const change = useMutation({
     mutationFn: () => ask(changePin({ data: { secret, ...pins } })),
-    onSuccess: ({ endsAt }) => {
-      setSession(queryClient, secret, { state: "open", endsAt })
+    onSuccess: async ({ endsAt }) => {
+      await openSession(queryClient, secret, endsAt)
       setPins(NO_PINS)
       setStatus(done("Parent PIN changed. Previous Parent sessions have been signed out."))
     },
@@ -182,7 +185,10 @@ export function PinSetting() {
           error={problems.currentPin}
           value={pins.currentPin}
           testId={testIds.settings.currentPin}
-          onChange={(currentPin) => setPins({ ...pins, currentPin })}
+          onChange={(currentPin) => {
+            setPins({ ...pins, currentPin })
+            setProblems({ ...problems, currentPin: "" })
+          }}
         />
         <PinField
           label="New six-digit PIN"
@@ -190,7 +196,10 @@ export function PinSetting() {
           value={pins.newPin}
           isNew
           testId={testIds.settings.newPin}
-          onChange={(newPin) => setPins({ ...pins, newPin })}
+          onChange={(newPin) => {
+            setPins({ ...pins, newPin })
+            setProblems({ ...problems, newPin: "" })
+          }}
         />
         <Button type="submit" className="w-fit" data-testid={testIds.settings.changePin} disabled={change.isPending}>
           {change.isPending ? "Changing PIN…" : "Change Parent PIN"}
@@ -243,8 +252,8 @@ function DeletionDialog({ onClose }: { readonly onClose: () => void }) {
     if (found.currentPin === "" && found.confirmation === "") remove.mutate()
   }
 
-  // The server refuses only the PIN. Anything else says nothing about what was typed.
-  const isPinRefused = remove.error instanceof RefusedError
+  // The PIN is all there is to refuse. A fault says nothing about what was typed.
+  const isPinRefused = remove.error instanceof RefusedError && !remove.error.isFault
   const failure = messageFor(remove.error, "The Household could not be deleted. Nothing was removed. Try again.")
 
   return (
@@ -262,7 +271,11 @@ function DeletionDialog({ onClose }: { readonly onClose: () => void }) {
           value={typed.currentPin}
           disabled={remove.isPending}
           testId={testIds.settings.deletePin}
-          onChange={(currentPin) => setTyped({ ...typed, currentPin })}
+          onChange={(currentPin) => {
+            setTyped({ ...typed, currentPin })
+            setProblems({ ...problems, currentPin: "" })
+            remove.reset()
+          }}
         />
         <Field
           label="Type DELETE to confirm"
@@ -272,7 +285,10 @@ function DeletionDialog({ onClose }: { readonly onClose: () => void }) {
           spellCheck={false}
           disabled={remove.isPending}
           testId={testIds.settings.deleteConfirmation}
-          onChange={(event) => setTyped({ ...typed, confirmation: event.target.value })}
+          onChange={(event) => {
+            setTyped({ ...typed, confirmation: event.target.value })
+            setProblems({ ...problems, confirmation: "" })
+          }}
         />
         <p className="min-h-5 text-sm font-medium text-destructive" role="alert">
           {isPinRefused ? "" : failure}

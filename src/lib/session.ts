@@ -19,8 +19,17 @@ export const sessionAfter = (before: Session | undefined, endsAt: number | null)
   return { state: before?.state === "open" || before?.state === "ended" ? "ended" : "locked" }
 }
 
-export const setSession = (queryClient: QueryClient, secret: string, session: Session) =>
+const setSession = (queryClient: QueryClient, secret: string, session: Session) =>
   queryClient.setQueryData<Session>(sessionKey(secret), session)
+
+/**
+ * Opens the page after the server took the PIN. A check that was under way knows only the session from
+ * before, so its answer is not waited for.
+ */
+export const openSession = async (queryClient: QueryClient, secret: string, endsAt: number) => {
+  await queryClient.cancelQueries({ queryKey: sessionKey(secret) })
+  setSession(queryClient, secret, { state: "open", endsAt })
+}
 
 /** A call was refused because the session is over, so every page that was open asks for the PIN. */
 export const endSessions = (queryClient: QueryClient) => {

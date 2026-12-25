@@ -9,7 +9,7 @@ import { testIds } from "~/domain/test-ids"
 import { createHousehold } from "~/functions/api"
 import { ask, messageFor } from "~/lib/ask"
 import { isPin } from "~/lib/checks"
-import { setSession } from "~/lib/session"
+import { openSession } from "~/lib/session"
 
 export const Route = createFileRoute("/")({ component: CreateHouseholdPage })
 
@@ -21,8 +21,8 @@ function CreateHouseholdPage() {
 
   const create = useMutation({
     mutationFn: () => ask(createHousehold({ data: { pin } })),
-    onSuccess: ({ secret, endsAt }) => {
-      setSession(queryClient, secret, { state: "open", endsAt })
+    onSuccess: async ({ secret, endsAt }) => {
+      await openSession(queryClient, secret, endsAt)
 
       return navigate({ to: "/households/$secret/onboarding", params: { secret } })
     },
@@ -61,7 +61,12 @@ function CreateHouseholdPage() {
           isNew
           className="h-12 text-xl"
           testId={testIds.create.pin}
-          onChange={setPin}
+          onChange={(value) => {
+            setPin(value)
+            setIsRefused(false)
+
+            if (create.isError) create.reset()
+          }}
         />
         <aside
           className="rounded-[4px] border border-warning-border bg-warning-bg p-4 text-sm leading-relaxed text-warning-text"

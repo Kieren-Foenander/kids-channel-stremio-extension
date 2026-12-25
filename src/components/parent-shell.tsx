@@ -6,7 +6,7 @@ import { lock, unlock } from "~/functions/api"
 import { ask, messageFor } from "~/lib/ask"
 import { isPin } from "~/lib/checks"
 import { HouseholdContext } from "~/lib/household"
-import { closeSession, setSession } from "~/lib/session"
+import { closeSession, openSession } from "~/lib/session"
 import { chooseTheme, storedTheme, type Theme, THEMES, themeFrom } from "~/lib/theme"
 import { useSession } from "~/lib/use-session"
 import { DonationLink } from "./donation-link"
@@ -77,7 +77,7 @@ function UnlockPage({ secret, hasEnded, problem }: UnlockPageProps) {
 
   const attempt = useMutation({
     mutationFn: () => ask(unlock({ data: { secret, pin } })),
-    onSuccess: ({ endsAt }) => setSession(queryClient, secret, { state: "open", endsAt }),
+    onSuccess: ({ endsAt }) => openSession(queryClient, secret, endsAt),
   })
 
   const submit = (event: FormEvent) => {
@@ -108,7 +108,12 @@ function UnlockPage({ secret, hasEnded, problem }: UnlockPageProps) {
           value={pin}
           className="h-12 text-xl"
           testId={testIds.unlock.pin}
-          onChange={setPin}
+          onChange={(value) => {
+            setPin(value)
+            setIsRefused(false)
+
+            if (attempt.isError) attempt.reset()
+          }}
         />
         <Button type="submit" size="lg" className="w-full" data-testid={testIds.unlock.submit} disabled={attempt.isPending}>
           {attempt.isPending ? "Unlocking…" : "Unlock Household"}

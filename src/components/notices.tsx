@@ -2,6 +2,7 @@ import type { UseQueryResult } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 import { STATUS_STATES, testIds } from "~/domain/test-ids"
 import { messageFor } from "~/lib/ask"
+import { cn } from "~/lib/cn"
 import { Button } from "./ui/button"
 
 /** What the pages say about how something went. */
@@ -36,13 +37,20 @@ export const done = (message: string): Status => ({ state: "done", message })
 
 export const failed = (message: string): Status => ({ state: "failed", message })
 
-/** What the last change did. It is always there, empty, so a screen reader notices when it is filled. */
+/**
+ * What the last change did. It is always there, empty, so a screen reader notices when it is filled. It
+ * stays in view on a long page, because the button that made the change can be far from it.
+ */
 export function StatusLine({ state, message }: Status) {
   const isFailed = state === "failed"
 
   return (
     <p
-      className={`min-h-5 text-sm font-medium ${isFailed ? "text-destructive" : "text-accent"}`}
+      className={cn(
+        "min-h-5 text-sm font-medium",
+        isFailed ? "text-destructive" : "text-accent",
+        message !== "" && "sticky top-16 bottom-4 z-10 rounded-[4px] border bg-card px-4 py-3 min-[801px]:top-4",
+      )}
       role={isFailed ? "alert" : "status"}
       data-testid={testIds.notice.status}
       data-state={STATUS_STATES[state]}
