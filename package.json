@@ -34,7 +34,7 @@
   },
   "devDependencies": {
     "@alchemy.run/cloudflare": "2.0.0-beta.87",
-    "@alchemy.run/github": "2.0.0-beta.87",
+    "@alchemy.run/github": "2.0.0-beta.88",
     "@cloudflare/workers-types": "5.20261217.1",
     "@e2e-dev/web": "0.17.2",
     "@effect/platform-bun": "4.2.1",
