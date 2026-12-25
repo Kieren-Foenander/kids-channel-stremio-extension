@@ -1,166 +1,145 @@
-import * as React from "react"
-import { Dialog as DialogPrimitive } from "radix-ui"
-
-import { cn } from "@/lib/utils"
-import { Button } from "@/components/ui/button"
 import { XIcon } from "lucide-react"
+import { type ReactNode, useId, useLayoutEffect, useRef } from "react"
+import { testIds } from "~/domain/test-ids"
+import { cn } from "~/lib/cn"
+import { messageFor } from "~/lib/ask"
+import { Ident } from "../ident"
+import { ErrorNote } from "../notices"
+import { Button } from "./button"
 
-function Dialog({
-  ...props
-}: React.ComponentProps<typeof DialogPrimitive.Root>) {
-  return <DialogPrimitive.Root data-slot="dialog" {...props} />
+interface DialogProps {
+  readonly title: string
+  readonly description: ReactNode
+  readonly ident?: string
+  /** While something is being saved, the dialog stays. */
+  readonly isBusy?: boolean
+  readonly isWide?: boolean
+  readonly onClose: () => void
+  readonly children: ReactNode
 }
 
-function DialogTrigger({
-  ...props
-}: React.ComponentProps<typeof DialogPrimitive.Trigger>) {
-  return <DialogPrimitive.Trigger data-slot="dialog-trigger" {...props} />
-}
+/**
+ * A dialog that is open for as long as it is rendered, so what is typed in one is gone with it. It is the
+ * browser's own <dialog>, which keeps the focus inside and puts it back afterwards. Libraries for this add
+ * a <style> to the page, which its Content-Security-Policy refuses.
+ */
+export function Dialog({ title, description, ident, isBusy = false, isWide = false, onClose, children }: DialogProps) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const isPressedOutside = useRef(false)
+  const id = useId()
 
-function DialogPortal({
-  ...props
-}: React.ComponentProps<typeof DialogPrimitive.Portal>) {
-  return <DialogPrimitive.Portal data-slot="dialog-portal" {...props} />
-}
+  useLayoutEffect(() => {
+    const dialog = ref.current
 
-function DialogClose({
-  ...props
-}: React.ComponentProps<typeof DialogPrimitive.Close>) {
-  return <DialogPrimitive.Close data-slot="dialog-close" {...props} />
-}
+    dialog?.showModal()
 
-function DialogOverlay({
-  className,
-  ...props
-}: React.ComponentProps<typeof DialogPrimitive.Overlay>) {
+    return () => dialog?.close()
+  }, [])
+
+  const close = () => {
+    if (!isBusy) onClose()
+  }
+
   return (
-    <DialogPrimitive.Overlay
-      data-slot="dialog-overlay"
+    <dialog
+      ref={ref}
+      aria-labelledby={`${id}-title`}
+      aria-describedby={`${id}-description`}
       className={cn(
-        "fixed inset-0 isolate z-50 bg-black/45 duration-100 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
-        className
+        "m-auto w-full max-w-[calc(100%-2rem)] animate-dialog rounded-[4px] bg-card text-sm text-foreground shadow-2xl ring-1 ring-border outline-none backdrop:animate-backdrop backdrop:bg-black/45",
+        isWide ? "sm:max-w-lg" : "sm:max-w-sm",
       )}
-      {...props}
-    />
-  )
-}
-
-function DialogContent({
-  className,
-  children,
-  showCloseButton = true,
-  ...props
-}: React.ComponentProps<typeof DialogPrimitive.Content> & {
-  showCloseButton?: boolean
-}) {
-  return (
-    <DialogPortal>
-      <DialogOverlay />
-      <DialogPrimitive.Content
-        data-slot="dialog-content"
-        className={cn(
-          "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-[4px] bg-popover p-5 text-sm text-popover-foreground shadow-2xl ring-1 ring-border duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
-          className
-        )}
-        {...props}
-      >
-        {children}
-        {showCloseButton && (
-          <DialogPrimitive.Close data-slot="dialog-close" asChild>
-            <Button
-              variant="ghost"
-              className="absolute top-2 right-2"
-              size="icon-sm"
-            >
-              <XIcon
-              />
-              <span className="sr-only">Close</span>
-            </Button>
-          </DialogPrimitive.Close>
-        )}
-      </DialogPrimitive.Content>
-    </DialogPortal>
-  )
-}
-
-function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="dialog-header"
-      className={cn("flex flex-col gap-2", className)}
-      {...props}
-    />
-  )
-}
-
-function DialogFooter({
-  className,
-  showCloseButton = false,
-  children,
-  ...props
-}: React.ComponentProps<"div"> & {
-  showCloseButton?: boolean
-}) {
-  return (
-    <div
-      data-slot="dialog-footer"
-      className={cn(
-        "-mx-5 -mb-5 flex flex-col-reverse gap-2 rounded-b-[4px] border-t bg-muted/50 p-4 sm:flex-row sm:justify-end",
-        className
-      )}
-      {...props}
+      // Escape. The browser would close it, but this component is what says whether it is open.
+      onCancel={(event) => {
+        event.preventDefault()
+        close()
+      }}
+      // The browser closes it anyway when Escape is pressed again.
+      onClose={(event) => {
+        if (!event.currentTarget.open) onClose()
+      }}
+      // The dialog itself is only hit outside the box below. A drag that began inside does not count.
+      onPointerDown={(event) => {
+        isPressedOutside.current = event.target === event.currentTarget
+      }}
+      onClick={(event) => {
+        if (isPressedOutside.current && event.target === event.currentTarget) close()
+      }}
     >
+      <div className="relative grid gap-4 p-5">
+        <div className="flex flex-col gap-2">
+          {ident ? <Ident>{ident}</Ident> : null}
+          <h2 id={`${id}-title`} className="pr-7 text-lg leading-snug font-semibold tracking-[-0.01em]">
+            {title}
+          </h2>
+          <div id={`${id}-description`} className="text-sm text-muted-foreground">
+            {description}
+          </div>
+        </div>
+        {children}
+        {isBusy ? null : (
+          <Button variant="ghost" size="icon" className="absolute top-2 right-2" aria-label="Close" onClick={onClose}>
+            <XIcon />
+          </Button>
+        )}
+      </div>
+    </dialog>
+  )
+}
+
+interface DialogActionsProps {
+  readonly cancelLabel?: string
+  readonly isBusy: boolean
+  readonly onCancel: () => void
+  /** The button that goes ahead. */
+  readonly children?: ReactNode
+}
+
+export function DialogActions({ cancelLabel = "Cancel", isBusy, onCancel, children }: DialogActionsProps) {
+  return (
+    <div className="-mx-5 -mb-5 flex flex-col-reverse gap-2 rounded-b-[4px] border-t bg-muted/50 p-4 sm:flex-row sm:justify-end">
+      <Button variant="outline" data-testid={testIds.dialog.cancel} disabled={isBusy} onClick={onCancel}>
+        {cancelLabel}
+      </Button>
       {children}
-      {showCloseButton && (
-        <DialogPrimitive.Close asChild>
-          <Button variant="outline">Close</Button>
-        </DialogPrimitive.Close>
-      )}
     </div>
   )
 }
 
-function DialogTitle({
-  className,
-  ...props
-}: React.ComponentProps<typeof DialogPrimitive.Title>) {
-  return (
-    <DialogPrimitive.Title
-      data-slot="dialog-title"
-      className={cn(
-        "font-heading text-lg leading-snug font-semibold tracking-[-0.01em]",
-        className
-      )}
-      {...props}
-    />
-  )
+interface ConfirmDialogProps {
+  readonly title: string
+  readonly description: string
+  readonly confirmLabel: string
+  readonly busyLabel: string
+  readonly fallback: string
+  /** The change this asks about, from useChange. */
+  readonly change: { readonly isPending: boolean; readonly error: Error | null; readonly mutate: () => void }
+  readonly isReady?: boolean
+  readonly onClose: () => void
+  readonly children?: ReactNode
 }
 
-function DialogDescription({
-  className,
-  ...props
-}: React.ComponentProps<typeof DialogPrimitive.Description>) {
+/** Asks before a change is made, and shows what went wrong with it. The change closes the dialog. */
+export function ConfirmDialog({
+  title,
+  description,
+  confirmLabel,
+  busyLabel,
+  fallback,
+  change,
+  isReady = true,
+  onClose,
+  children,
+}: ConfirmDialogProps) {
   return (
-    <DialogPrimitive.Description
-      data-slot="dialog-description"
-      className={cn(
-        "text-sm text-muted-foreground *:[a]:underline *:[a]:underline-offset-3 *:[a]:hover:text-foreground",
-        className
-      )}
-      {...props}
-    />
+    <Dialog title={title} description={description} isBusy={change.isPending} onClose={onClose}>
+      {children}
+      <ErrorNote data-testid={testIds.dialog.error}>{messageFor(change.error, fallback)}</ErrorNote>
+      <DialogActions isBusy={change.isPending} onCancel={onClose}>
+        <Button data-testid={testIds.dialog.confirm} disabled={change.isPending || !isReady} onClick={() => change.mutate()}>
+          {change.isPending ? busyLabel : confirmLabel}
+        </Button>
+      </DialogActions>
+    </Dialog>
   )
-}
-
-export {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogOverlay,
-  DialogPortal,
-  DialogTitle,
-  DialogTrigger,
 }

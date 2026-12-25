@@ -1,35 +1,20 @@
-# Channel state retention
+# What is kept, and for how long
 
-Retention runs once each day at 03:00 UTC, independently from the fifteen-minute automatic TV
-preparation reconciliation. It walks the complete Household primary-key range in batches of at most
-90 Households. Each SQL statement therefore stays below D1's 100 bound-parameter limit and deletes
-at most 500 rows from one table per Household batch. A run-local cursor prevents concurrent or
-duplicate cron delivery from making one sweep skip Households. The legacy single-batch function and
-persisted cursor remain available for bounded manual use, but the scheduled handler does not use them.
+The daily cron (03:00 UTC) deletes rows nothing reads any more, over all Households at once (`dropOldRows` in `src/server/upkeep.ts`). None of it affects what a Channel plays.
 
-This maintenance is garbage collection, not Channel scheduling. In particular, the Movie rotation
-query removes entries from cycles older than each Channel's current cycle; it never removes the
-current rotation. The new `(household_id, channel_id, cycle)` index lets D1 seek directly into the
-Households being cleaned instead of rereading the complete Movie rotation table. Running that query
-daily instead of every fifteen minutes also reduces its idle executions from 96 to one per day.
+| State | Kept |
+| --- | --- |
+| TV history | The last 10 per Channel, and the advance that can still be undone, however old |
+| Movie history | The last 10 per Channel |
+| Movie rotations | The cycle that is playing |
+| Preparation Runs | The last 10 per Household, and any still running |
+| Sources that did not play | Until they may be tried again |
+| Unavailable Episodes | Until they may be tried again |
+| PIN tries | A day |
+| Chosen streams | A day after they were last confirmed. See below |
 
-Retention bounds are stated per Channel where the state itself is per Channel. A Household holding
-the maximum five TV and five Movie Channels therefore retains ten times the per-Channel history of a
-Household with one of each.
+## Torrents in the family's TorBox account
 
-| State | Retention rule | Safety reason |
-| --- | --- | --- |
-| TV advancement claims | 24 hours; always keep the claim for the latest undoable advancement | Protects in-flight/stale requests and the supported undo action |
-| Movie advancement claims | 24 hours | Requests complete in seconds; the grace period protects in-flight work |
-| Movie mutation claims | 24 hours | Ownership is needed only by an active mutation batch |
-| TV playback/advancement history | Latest 10 per Channel, plus each Channel's latest undoable advancement | The Parent Page displays 10 and undo must remain available independently per Channel |
-| Movie playback history | Latest 10 per Channel | The Parent Page displays 10 snapshot titles per Channel |
-| Movie rotations | Current cycle per Channel only | Playback history snapshots retain the visible historical information |
-| TV Preparation Runs | Latest 10 per Household; never delete queued/running runs | Preserves recent operational context for the Household coordinator Workflow |
-| Stream selections | Until `stale_at` | Expired selections cannot be used for playback |
-| Stream candidate failures | Until `retry_at` | Expired quarantines must no longer suppress a candidate |
-| Unavailable Episodes | Until `retry_at` | Expired deferrals must no longer block scheduling |
+A stream that has expired may still have its torrent in TorBox. If this app added the torrent (`torrent_added`), the fifteen-minute cron deletes it there once the stream is six hours past its date, twenty at a time (`tidyTorrents`). The wait gives a Preparation Run time to renew one that is still wanted. A torrent the family added itself is never deleted. A row whose torrent cannot be deleted is dropped after a week.
 
-Every non-empty sweep logs structured per-table deletion counts. The separate cron routes mean a
-retention failure cannot prevent automatic TV preparation, and a preparation failure cannot prevent
-the daily cleanup.
+Connecting another account, disconnecting, and deleting a Household also delete the torrents this app added, up to forty.

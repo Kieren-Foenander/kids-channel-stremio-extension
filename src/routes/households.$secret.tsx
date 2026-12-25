@@ -1,11 +1,11 @@
-import { createFileRoute, Outlet, useLocation } from "@tanstack/react-router";
-import { ParentShell } from "../components/ParentShell";
+import { createFileRoute } from "@tanstack/react-router"
+import { ParentShell } from "~/components/parent-shell"
 
-export const Route = createFileRoute("/households/$secret")({ component: HouseholdRoute });
+export const Route = createFileRoute("/households/$secret")({ component: HouseholdLayout })
 
-function HouseholdRoute() {
-  const { secret } = Route.useParams();
-  const location = useLocation();
-  if (location.pathname.endsWith("/onboarding")) return <Outlet />;
-  return <ParentShell secret={secret} />;
+function HouseholdLayout() {
+  const { secret } = Route.useParams()
+
+  // Another Household has its own restart notice and PIN form.
+  return <ParentShell key={secret} secret={secret} />
 }

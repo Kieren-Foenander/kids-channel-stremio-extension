@@ -1,10 +1,14 @@
-node_modules/
-dist/
-.wrangler/
-npm-debug.log*
+node_modules
+dist
+.wrangler
+.alchemy
+.tanstack
 .env
-.dev.vars
+*.local
 .DS_Store
-.pi/
-playwright-report/
-test-results/
+
+# Built from migrations/ by `bun run db:types`; Reylo reads the schema from it
+reylo/
+
+# e2e run output: reports, traces, screenshots and its replay cache
+.e2e/

@@ -41,3 +41,5 @@ Consequences:
 
 This refines the in-request selection behaviour of ADRs 0007, 0009, and 0012. Their
 discovery, exact file matching, and failover rules are unchanged.
+
+[ADR 0014](0014-rebuild-on-effect-reylo-and-alchemy.md) removed the `/resolve` route and renamed the reasons. The budget and the limits are unchanged.

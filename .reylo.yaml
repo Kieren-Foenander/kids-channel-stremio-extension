@@ -1,0 +1,2 @@
+# Built from `migrations/` by `bun run db:types`.
+direct_url: sqlite:./reylo/schema.sqlite

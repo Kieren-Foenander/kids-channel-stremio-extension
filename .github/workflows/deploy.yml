@@ -1,0 +1,147 @@
+name: Deploy
+
+# Alchemy deploys one stage per branch of work (see alchemy.run.ts):
+#   a push to master         -> the "prod" stage, after the checks pass
+#   a pull request           -> its own "pr-<number>" preview, with the address posted as a comment, then the
+#                               browser tests tagged smoke run against it
+#   closing the pull request -> that preview is destroyed
+on:
+  push:
+    branches: [master]
+  pull_request:
+    types: [opened, reopened, synchronize, closed]
+
+permissions:
+  contents: read
+
+# One deploy at a time per stage, and never cancel one half way through.
+concurrency:
+  group: deploy-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || 'prod' }}
+  cancel-in-progress: false
+
+env:
+  STAGE: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || 'prod' }}
+
+jobs:
+  check:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/ci.yml
+
+  production:
+    name: Deploy production
+    needs: check
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: https://kids-channels.kfoenander98.workers.dev
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - name: Deploy
+        run: bun run deploy --stage "$STAGE" --yes
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CONFIG_SECRET: ${{ secrets.CONFIG_SECRET }}
+
+  # Pull requests from forks and from Dependabot get no secrets, so they get checks (ci.yml) but no preview.
+  # A skipped job counts as passed, so this required check does not hold them up.
+  preview:
+    name: Deploy preview
+    if: >-
+      github.event_name == 'pull_request' && github.event.action != 'closed' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      # A preview keeps nobody's TorBox token, so it needs no lasting secret and never sees the live one.
+      - name: Make a secret
+        id: secret
+        run: |
+          value=$(openssl rand -hex 32)
+          echo "::add-mask::$value"
+          echo "value=$value" >> "$GITHUB_OUTPUT"
+      - name: Deploy
+        id: deploy
+        run: |
+          set -o pipefail
+          bun run deploy --stage "$STAGE" --yes --no-input | tee deploy.log
+          url=$(grep -oE "https://[a-z0-9.-]+\.workers\.dev" deploy.log | tail -1)
+          if [ -z "$url" ]; then
+            echo "The deploy printed no address" >&2
+            exit 1
+          fi
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CONFIG_SECRET: ${{ steps.secret.outputs.value }}
+          PULL_REQUEST: ${{ github.event.number }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: bunx @e2e-dev/web install chromium --with-deps
+      # The browser tests tagged smoke, against the preview just deployed: the real Worker and D1.
+      - name: Smoke test the preview
+        run: bun run e2e --tag smoke
+        env:
+          E2E_BASE_URL: ${{ steps.deploy.outputs.url }}
+          # e2e sends anonymous usage data unless told not to.
+          E2E_TELEMETRY_DISABLED: "1"
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: preview-smoke-report
+          path: .e2e
+          include-hidden-files: true
+          retention-days: 14
+
+  cleanup:
+    name: Destroy preview
+    if: >-
+      github.event_name == 'pull_request' && github.event.action == 'closed' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - name: Refuse to destroy production
+        run: |
+          if [ "$STAGE" = "prod" ]; then
+            echo "Refusing to destroy the prod stage" >&2
+            exit 1
+          fi
+      - name: Destroy
+        run: bun alchemy destroy --stage "$STAGE" --yes
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          # Read when the stack is, though nothing is deployed with it here.
+          CONFIG_SECRET: unused
+          PULL_REQUEST: ${{ github.event.number }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

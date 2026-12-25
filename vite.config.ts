@@ -1,35 +1,14 @@
-import tailwindcss from "@tailwindcss/vite";
-import { tanstackStart } from "@tanstack/react-start/plugin/vite";
-import react from "@vitejs/plugin-react";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { defineConfig, type Plugin } from "vite";
+import tailwindcss from "@tailwindcss/vite"
+import { tanstackStart } from "@tanstack/react-start/plugin/vite"
+import viteReact from "@vitejs/plugin-react"
+import reylo from "reylo/vite"
+import { defineConfig } from "vite"
 
-const root = path.dirname(fileURLToPath(import.meta.url));
-
-// Sonner injects its stylesheet via a runtime <style> element, which the
-// Content-Security-Policy (style-src 'self') blocks and the hardened SPA shell
-// forbids. Its styles are imported statically in components/ui/sonner.tsx, so
-// the injection is stripped here. Sonner's injected CSS contains no `")`
-// sequence, so matching to the first `")` terminator is safe for 2.0.7.
-function stripSonnerRuntimeCss(): Plugin {
-  return {
-    name: "strip-sonner-runtime-css",
-    enforce: "pre",
-    transform(code, id) {
-      if (!id.includes("node_modules/sonner/dist/") || !id.endsWith(".mjs")) return null;
-      const stripped = code.replace(/__insertCSS\("[\s\S]*?"\);/, "");
-      return stripped === code ? null : stripped;
-    },
-  };
-}
-
+// Alchemy adds the Cloudflare plugin itself when it builds or serves the app (see alchemy.run.ts).
 export default defineConfig({
-  resolve: { alias: { "@": path.resolve(root, "src") } },
-  plugins: [
-    stripSonnerRuntimeCss(),
-    tanstackStart({ spa: { enabled: true } }),
-    react(),
-    tailwindcss(),
-  ],
-});
+  resolve: { tsconfigPaths: true },
+  // The Content-Security-Policy refuses a font written into the stylesheet, which Vite does with a small one.
+  build: { assetsInlineLimit: 0 },
+  environments: { ssr: { build: { rolldownOptions: { external: ["cloudflare:workers"] } } } },
+  plugins: [reylo(), tailwindcss(), tanstackStart(), viteReact()],
+})
