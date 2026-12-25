@@ -20,8 +20,6 @@ describe("TorBox", { platforms: ["web"] }, () => {
     await screen.getByTestId(testIds.settings.torboxToken).fill(E2E_TORBOX_TOKEN)
     await screen.getByTestId(testIds.settings.connectTorbox).tap()
     await expect(torbox).toHaveAttribute("data-state", TORBOX_STATES.connected)
-    // The token is never shown again.
-    await expect(screen.getByTestId(testIds.settings.torboxToken)).toHaveValue("")
 
     await screen.getByTestId(testIds.settings.disconnectTorbox).tap()
     await expect(torbox).toHaveAttribute("data-state", TORBOX_STATES.disconnected)

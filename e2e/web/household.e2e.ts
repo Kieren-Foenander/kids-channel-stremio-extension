@@ -11,7 +11,7 @@ describe("a Household", { platforms: ["web"] }, () => {
     await app.open("/")
     await screen.getByTestId(testIds.create.pin).fill("123")
     await screen.getByTestId(testIds.create.submit).tap()
-    await expect(screen.getByTestId(testIds.create.pin)).toHaveAttribute("data-state", FIELD_STATES.refused)
+    await expect(screen.getByTestId(testIds.field.error(testIds.create.pin))).toHaveAttribute("data-state", FIELD_STATES.refused)
 
     await createHousehold({ app, screen })
 
@@ -34,7 +34,7 @@ describe("a Household", { platforms: ["web"] }, () => {
   test("locks, refuses a wrong PIN, and opens with the right one", { tags: ["smoke"] }, async ({ browser, screen }) => {
     await lock(screen)
     await tryPin(screen, OTHER_PIN)
-    await expect(screen.getByTestId(testIds.unlock.pin)).toHaveAttribute("data-state", FIELD_STATES.refused)
+    await expect(screen.getByTestId(testIds.field.error(testIds.unlock.pin))).toHaveAttribute("data-state", FIELD_STATES.refused)
 
     await tryPin(screen, PIN)
     await expect(screen.getByTestId(testIds.nav.sidebar)).toBeVisible()
@@ -52,7 +52,7 @@ describe("a Household", { platforms: ["web"] }, () => {
 
     await lock(screen)
     await tryPin(screen, PIN)
-    await expect(screen.getByTestId(testIds.unlock.pin)).toHaveAttribute("data-state", FIELD_STATES.refused)
+    await expect(screen.getByTestId(testIds.field.error(testIds.unlock.pin))).toHaveAttribute("data-state", FIELD_STATES.refused)
 
     await tryPin(screen, OTHER_PIN)
     await expect(screen.getByTestId(testIds.nav.sidebar)).toBeVisible()
@@ -71,7 +71,7 @@ describe("a Household", { platforms: ["web"] }, () => {
 
     await confirmation.fill("DELETE")
     await screen.getByTestId(testIds.dialog.confirm).tap()
-    await expect(pin).toHaveAttribute("data-state", FIELD_STATES.refused)
+    await expect(screen.getByTestId(testIds.field.error(testIds.settings.deletePin))).toHaveAttribute("data-state", FIELD_STATES.refused)
 
     await pin.fill(PIN)
     await screen.getByTestId(testIds.dialog.confirm).tap()

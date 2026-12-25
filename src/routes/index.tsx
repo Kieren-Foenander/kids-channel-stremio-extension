@@ -60,7 +60,7 @@ function CreateHouseholdPage() {
           value={pin}
           isNew
           className="h-12 text-xl"
-          data-testid={testIds.create.pin}
+          testId={testIds.create.pin}
           onChange={setPin}
         />
         <aside

@@ -107,7 +107,7 @@ function UnlockPage({ secret, hasEnded, problem }: UnlockPageProps) {
           error={isRefused ? "Enter your six-digit PIN." : failure}
           value={pin}
           className="h-12 text-xl"
-          data-testid={testIds.unlock.pin}
+          testId={testIds.unlock.pin}
           onChange={setPin}
         />
         <Button type="submit" size="lg" className="w-full" data-testid={testIds.unlock.submit} disabled={attempt.isPending}>

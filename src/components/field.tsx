@@ -1,5 +1,5 @@
 import { type ComponentProps, type ReactNode, useId } from "react"
-import { FIELD_STATES } from "~/domain/test-ids"
+import { FIELD_STATES, testIds } from "~/domain/test-ids"
 import { PIN_LENGTH } from "~/lib/checks"
 import { cn } from "~/lib/cn"
 import { Input } from "./ui/input"
@@ -7,6 +7,7 @@ import { Input } from "./ui/input"
 interface FieldProps extends Omit<ComponentProps<"input">, "id"> {
   readonly label: string
   readonly error: string
+  readonly testId: string
   /** Read before filling it in. */
   readonly help?: ReactNode
   /** Read while filling it in. */
@@ -14,7 +15,7 @@ interface FieldProps extends Omit<ComponentProps<"input">, "id"> {
 }
 
 /** An input with its label and what is wrong with what was typed. */
-export function Field({ label, error, help, note, className, ...props }: FieldProps) {
+export function Field({ label, error, testId, help, note, className, ...props }: FieldProps) {
   const id = useId()
 
   return (
@@ -31,7 +32,7 @@ export function Field({ label, error, help, note, className, ...props }: FieldPr
         id={id}
         aria-invalid={error !== ""}
         aria-describedby={`${id}-help ${id}-note ${id}-error`}
-        data-state={error === "" ? FIELD_STATES.fine : FIELD_STATES.refused}
+        data-testid={testId}
         className={cn("mt-2 font-mono", className)}
         {...props}
       />
@@ -40,7 +41,13 @@ export function Field({ label, error, help, note, className, ...props }: FieldPr
           {note}
         </p>
       ) : null}
-      <p id={`${id}-error`} className="mt-1.5 min-h-5 text-sm font-medium text-destructive" role="alert">
+      <p
+        id={`${id}-error`}
+        className="mt-1.5 min-h-5 text-sm font-medium text-destructive"
+        role="alert"
+        data-testid={testIds.field.error(testId)}
+        data-state={error === "" ? FIELD_STATES.fine : FIELD_STATES.refused}
+      >
         {error}
       </p>
     </div>

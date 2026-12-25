@@ -27,6 +27,13 @@ export const videoKey = (videoId: string) => videoId.toLowerCase().replaceAll(/[
 export type Destination = "overview" | "add-programmes" | "approved-library" | "tv-channel" | "movie-channel" | "settings"
 
 export const testIds = {
+  field: {
+    /**
+     * What is wrong with a field; `data-state` is FIELD_STATES. By the field's own id, because e2e lets a
+     * test read nothing from a password's input.
+     */
+    error: (field: string) => `field.error:${field.replaceAll(".", "-")}`,
+  },
   create: {
     pin: "create.pin",
     submit: "create.submit",
@@ -153,7 +160,7 @@ export const testIds = {
 /** Whether a Parent is let in, and if not, why. */
 export const SESSION_STATES = { checking: "checking", open: "open", locked: "locked", ended: "ended", deleted: "deleted" } as const
 
-/** Whether a field was filled in as asked, in its input's `data-state`. */
+/** Whether a field was filled in as asked. */
 export const FIELD_STATES = { fine: "fine", refused: "refused" } as const
 
 /** How the last change went. */

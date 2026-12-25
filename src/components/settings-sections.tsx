@@ -110,7 +110,7 @@ export function TorBoxSetting() {
           autoComplete="off"
           spellCheck={false}
           value={token}
-          data-testid={testIds.settings.torboxToken}
+          testId={testIds.settings.torboxToken}
           onChange={(event) => setToken(event.target.value)}
         />
         <div className="flex flex-wrap gap-2">
@@ -181,7 +181,7 @@ export function PinSetting() {
           label="Current PIN"
           error={problems.currentPin}
           value={pins.currentPin}
-          data-testid={testIds.settings.currentPin}
+          testId={testIds.settings.currentPin}
           onChange={(currentPin) => setPins({ ...pins, currentPin })}
         />
         <PinField
@@ -189,7 +189,7 @@ export function PinSetting() {
           error={problems.newPin}
           value={pins.newPin}
           isNew
-          data-testid={testIds.settings.newPin}
+          testId={testIds.settings.newPin}
           onChange={(newPin) => setPins({ ...pins, newPin })}
         />
         <Button type="submit" className="w-fit" data-testid={testIds.settings.changePin} disabled={change.isPending}>
@@ -261,7 +261,7 @@ function DeletionDialog({ onClose }: { readonly onClose: () => void }) {
           error={problems.currentPin || (isPinRefused ? failure : "")}
           value={typed.currentPin}
           disabled={remove.isPending}
-          data-testid={testIds.settings.deletePin}
+          testId={testIds.settings.deletePin}
           onChange={(currentPin) => setTyped({ ...typed, currentPin })}
         />
         <Field
@@ -271,7 +271,7 @@ function DeletionDialog({ onClose }: { readonly onClose: () => void }) {
           autoComplete="off"
           spellCheck={false}
           disabled={remove.isPending}
-          data-testid={testIds.settings.deleteConfirmation}
+          testId={testIds.settings.deleteConfirmation}
           onChange={(event) => setTyped({ ...typed, confirmation: event.target.value })}
         />
         <p className="min-h-5 text-sm font-medium text-destructive" role="alert">
