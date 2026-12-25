@@ -499,11 +499,50 @@ class TorrentTerminalError extends Error {
   }
 }
 
+/** Lower-case words only, with accents and apostrophes dropped: "A Bug's Life" is "a bugs life". */
+function normalizedName(value: string): string {
+  return value.normalize("NFD").replaceAll(/[\u0300-\u036f'’]/g, "").toLowerCase().replaceAll(/[^a-z0-9]+/g, " ").trim();
+}
+
+// What a release name puts straight after the title when it leaves the year out.
+const RELEASE_TAG = /^(?:\d{3,4}[pi]|4k|uhd|blu ?ray|b[dr]rip|dvd|hd|web|x26[45]|h ?26[45]|hevc|remux|extended|remastered)/;
+// A collection's other films are full length. Trailers and extras are far smaller than the film.
+const FEATURE_SIZE_RATIO = 0.25;
+
+/** Whether a name inside a torrent is this movie, and not another film from the same series. */
+export function nameMatchesMovie(name: string, title: string, year?: number): boolean {
+  const wanted = normalizedName(title);
+  const numbered = normalizedName(name);
+  const isTitled = (words: string) => words === wanted || words.startsWith(`${wanted} `);
+  // Collections often number their files: "02 - Toy Story 2". Some titles start with a number too.
+  const words = [numbered, numbered.replace(/^\d{1,2} /, "")].find(isTitled);
+  if (!wanted || words === undefined) return false;
+  const rest = words.slice(wanted.length).trim();
+  const namedYear = /^(?:19|20)\d{2}(?= |$)/.exec(rest)?.[0];
+  if (namedYear) return year === undefined || Number(namedYear) === year;
+  return rest === "" || RELEASE_TAG.test(rest);
+}
+
+function movieFiles(videos: TorrentFile[], programme: StreamSelectionProgramme): TorrentFile[] {
+  const matching = videos.filter((file) => {
+    const segments = file.path.split("/");
+    const names = [segments.at(-1)!.replace(/\.[a-z0-9]+$/i, "")];
+    // A collection may keep each film in a folder of its own. The top folder names the whole torrent.
+    if (segments.length > 2) names.push(segments.at(-2)!);
+    return names.some((name) => nameMatchesMovie(name, programme.title, programme.year));
+  });
+  if (matching.length > 0) return matching;
+  const largest = Math.max(...videos.map((file) => file.bytes));
+  const features = videos.filter((file) => file.bytes >= largest * FEATURE_SIZE_RATIO);
+  // With several films and none recognised, guessing would play the wrong one.
+  return features.length === 1 ? features : [];
+}
+
 function selectedFile(files: TorrentFile[], programme: StreamSelectionProgramme): TorrentFile {
   const videos = files.filter((file) => /\.(mkv|mp4|m4v|avi|webm|ts)$/i.test(file.path));
   const candidates = programme.season !== undefined && programme.episode !== undefined
     ? videos.filter((file) => releaseMatchesEpisode(file.path, programme.season!, programme.episode!))
-    : videos;
+    : movieFiles(videos, programme);
   const file = [...candidates].sort((left, right) => right.bytes - left.bytes || left.path.localeCompare(right.path))[0];
   if (!file) throw new Error("torrent does not contain the requested video file");
   return file;
