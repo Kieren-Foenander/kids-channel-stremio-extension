@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { deferCurrent, episodesPassed, fillSchedule, type ShowWindow, type Slot } from "~/domain/schedule"
+import { deferCurrent, episodesPassed, fillSchedule, moveTo, type ShowWindow, type Slot } from "~/domain/schedule"
 
 const show = (programmeId: string, episodes = 40): ShowWindow => ({
   programmeId,
@@ -64,5 +64,27 @@ describe("putting off the current programme", () => {
 
   it("does nothing without another show", () => {
     expect(deferCurrent(slots("a1", "a2"))).toBeNull()
+  })
+})
+
+describe("moving to a programme", () => {
+  const move = (index: number, putOff: ReadonlyArray<string>, ...ids: ReadonlyArray<string>) => {
+    const { watched, slots: next } = moveTo(slots(...ids), index, new Set(putOff))
+
+    expect(next.map((slot) => slot.position)).toEqual(next.map((_, place) => (next[0]?.position ?? 0) + place))
+
+    return [videoIds(watched), videoIds(next)]
+  }
+
+  it("counts what it passes as watched", () => {
+    expect(move(2, [], "a1", "b1", "a2", "b2")).toEqual([["a1", "b1"], ["a2", "b2"]])
+  })
+
+  it("does not count an episode that was put off, and brings it back", () => {
+    expect(move(2, ["a"], "b1", "a1", "b2", "a2", "b3", "c1")).toEqual([["b1"], ["b2", "b3", "a1", "c1"]])
+  })
+
+  it("counts nothing it overtakes when one that was put off can play after all", () => {
+    expect(move(2, ["a"], "b1", "b2", "a1", "b3")).toEqual([["b1"], ["a1", "b2", "b3"]])
   })
 })

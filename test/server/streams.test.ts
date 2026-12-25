@@ -714,12 +714,6 @@ describe("playing in Stremio", () => {
     expect(new Set(progress)).toEqual(new Set([current.replace(/1$/, "2"), next]))
   })
 
-  it("goes on through a list Stremio opened before several episodes were put off", async () => {
-    const list = await scheduled()
-
-    for (const videoId of list.slice(0, 8)) expect((await home.ask(await addressFor(videoId))).status).toBe(200)
-  })
-
   it("forgets that an episode had no source once it plays", async () => {
     const [current = ""] = await scheduled()
 

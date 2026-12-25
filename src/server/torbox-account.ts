@@ -22,9 +22,13 @@ export const token = (householdId: string) =>
   Effect.gen(function* () {
     const stored = yield* effect(readToken, { id: householdId })
 
-    return stored?.ciphertext && stored.iv
-      ? yield* unseal(householdId, { ciphertext: stored.ciphertext, iv: stored.iv })
-      : Option.none<Redacted.Redacted>()
+    if (!stored?.ciphertext || !stored.iv) return Option.none<Redacted.Redacted>()
+
+    const opened = yield* unseal(householdId, { ciphertext: stored.ciphertext, iv: stored.iv })
+
+    if (Option.isNone(opened)) yield* Effect.logError("A stored TorBox token does not open. Is CONFIG_SECRET another one?", { householdId })
+
+    return opened
   })
 
 /** Deletes the torrents we added from an account we are about to lose the token of. */

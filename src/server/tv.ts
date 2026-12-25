@@ -1,6 +1,6 @@
 import { Data, DateTime, Effect, Random, Schema } from "effect"
 import { effect } from "reylo/effect"
-import { deferCurrent, episodesPassed, fillSchedule, SCHEDULE_LENGTH, type ShowWindow, type Slot } from "~/domain/schedule"
+import { deferCurrent, episodesPassed, fillSchedule, moveTo, SCHEDULE_LENGTH, type ShowWindow, type Slot } from "~/domain/schedule"
 import { atomically, type Bound, isRefusedBy } from "./atomically"
 import type { Channel } from "./channels"
 import { Invalid, NotFound } from "./errors"
@@ -34,7 +34,7 @@ import listUnavailable from "./sql/tv/unavailable.sql"
  * the Channel in between, nothing is saved and the change is decided again.
  */
 
-/** How long an episode without a source is left alone. */
+/** How long an episode without a source is left alone. It stays put off after that, until it plays. */
 const RETRY_MINUTES = 5
 
 class Moved extends Data.TaggedError("Moved")<{}> {}
@@ -50,6 +50,7 @@ interface Snapshot {
   /** The Current Programme and the ones after it. */
   readonly slots: ReadonlyArray<Slot>
   readonly shows: ReadonlyArray<ShowWindow>
+  /** Episodes that were put off. Each stays its show's next one until it has played. */
   readonly unavailable: ReadonlySet<string>
 }
 
@@ -74,7 +75,7 @@ const read = (channel: Channel, changes: ReadonlyArray<ProgressChange> = []) =>
         channel_id: channel.id,
         changes: changes.flatMap(({ after, ...change }) => (after === null ? [] : [{ ...change, after }])),
       }),
-      listUnavailable.bindParams({ household_id: channel.householdId, now: yield* timestamp }),
+      listUnavailable.bindParams({ household_id: channel.householdId }),
     ])
 
     return { state, slots, shows, unavailable: new Set(unavailable.map((episode) => episode.videoId)) } satisfies Snapshot
@@ -167,21 +168,24 @@ export const schedule = (channel: Channel, limit: number = SCHEDULE_LENGTH) =>
 
 export type ScheduledProgramme = Effect.Success<ReturnType<typeof schedule>>[number]
 
-/** Moves the Channel to one of its upcoming programmes. The ones passed on the way count as watched. */
+/** Moves the Channel to one of its upcoming programmes. What it passes counts as watched: see `moveTo`. */
 export const advanceTo = (channel: Channel, videoId: string) =>
   retried(
     Effect.gen(function* () {
       const snapshot = yield* read(channel)
-      const { state, slots, shows } = snapshot
+      const { state, slots, shows, unavailable } = snapshot
       const index = slots.findIndex((slot) => slot.videoId === videoId)
       const [previous] = slots
-      const target = slots[index]
 
-      if (!state || !previous || !target || index === 0) return
+      if (!state || !previous || index < 1) return
 
-      const passed = slots.slice(0, index)
+      const putOff = new Set(shows.flatMap(({ programmeId, videoIds: [next] }) => (next !== undefined && unavailable.has(next) ? [programmeId] : [])))
+      const { watched, slots: kept } = moveTo(slots, index, putOff)
+      const [target] = kept
 
-      const moved = shows.map((show) => ({ ...show, videoIds: show.videoIds.slice(episodesPassed(show, passed)) }))
+      if (!target) return
+
+      const moved = shows.map((show) => ({ ...show, videoIds: show.videoIds.slice(episodesPassed(show, watched)) }))
 
       const progress = shows.flatMap((show, at): ReadonlyArray<ProgressChange> => {
         const before = show.videoIds[0] ?? null
@@ -191,7 +195,7 @@ export const advanceTo = (channel: Channel, videoId: string) =>
       })
 
       yield* save(channel, snapshot, {
-        slots: fill(snapshot, slots.slice(index), moved, state.seed),
+        slots: fill(snapshot, kept, moved, state.seed),
         progress,
         alongside: [
           remember.bindParams({
@@ -239,21 +243,14 @@ export const defer = (channel: Channel, videoId: string) =>
     }),
   )
 
-export const isUnavailable = (channel: Channel, videoId: string) =>
-  Effect.gen(function* () {
-    const unavailable = yield* effect(listUnavailable, { household_id: channel.householdId, now: yield* timestamp })
-
-    return unavailable.some((episode) => episode.videoId === videoId)
-  })
-
 export const markAvailable = (channel: Channel, videoId: string) =>
   effect(clearUnavailable, { household_id: channel.householdId, video_id: videoId })
 
 /**
- * Whether a request for an episode that is not in the schedule can come from a list Stremio opened
- * before one of the show's episodes was put off. It gets the holding clip rather than an error.
+ * Whether the episode's show waits for one that was put off. Stremio goes on playing the list it opened
+ * before that, so it asks for the show's later episodes. Playing one would leave out the one put off.
  */
-export const isFromEarlierSchedule = (channel: Channel, videoId: string) =>
+export const isWaitingForAnother = (channel: Channel, videoId: string) =>
   Effect.gen(function* () {
     const waiting = yield* effect(isWaiting, {
       household_id: channel.householdId,

@@ -37,18 +37,16 @@ const DAILY = "0 3 * * *"
 const attempt = <A, E>(what: string, job: Effect.Effect<A, E, App>) =>
   Effect.catchCause(job, (cause) => Effect.logError(`${what} failed`, cause))
 
+/** One job each time, because they share the queries Cloudflare's free plan allows a Worker each time it runs. */
+const quarterHourly = (at: number) => {
+  const minutes = new Date(at).getUTCMinutes()
+
+  if (minutes === 15) return attempt("Looking for new episodes", Upkeep.findNewEpisodes)
+
+  return minutes === 45 ? attempt("Tidying torrents", Upkeep.tidyTorrents) : attempt("Preparing Households", Preparation.ensureAll)
+}
+
 export default {
   fetch: (request) => runtime.runPromise(answer(request)),
-  // Each job is tried on its own, so one that fails does not stop the others.
-  async scheduled({ cron }) {
-    await runtime.runPromise(
-      cron === DAILY
-        ? attempt("Dropping old rows", Upkeep.dropOldRows)
-        : Effect.all([
-            attempt("Preparing Households", Preparation.ensureAll),
-            attempt("Looking for new episodes", Upkeep.findNewEpisodes),
-            attempt("Tidying torrents", Upkeep.tidyTorrents),
-          ]),
-    )
-  },
+  scheduled: ({ cron, scheduledTime }) => runtime.runPromise(cron === DAILY ? attempt("Dropping old rows", Upkeep.dropOldRows) : quarterHourly(scheduledTime)),
 } satisfies ExportedHandler

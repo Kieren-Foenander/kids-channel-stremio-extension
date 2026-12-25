@@ -6,6 +6,9 @@ ALTER TABLE channel_state ADD COLUMN revision INTEGER NOT NULL DEFAULT 0;
 -- Rows from before this column count as not ours: they expire within a day.
 ALTER TABLE stream_selections ADD COLUMN torrent_added INTEGER NOT NULL DEFAULT 0 CHECK (torrent_added IN (0, 1));
 
+-- Finds the torrents to delete again without reading every Household's streams.
+CREATE INDEX stream_selections_added_idx ON stream_selections (stale_at) WHERE torrent_added = 1;
+
 -- When Cinemeta was last asked for the show's new episodes.
 ALTER TABLE canonical_shows ADD COLUMN episodes_checked_at TEXT;
 

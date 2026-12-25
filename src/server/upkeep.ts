@@ -5,7 +5,6 @@ import * as Cinemeta from "./cinemeta"
 import { timestamp } from "./households"
 import addEpisodes from "./sql/library/add_episodes.sql"
 import listEpisodes from "./sql/library/episodes.sql"
-import dropStream from "./sql/streams/remove.sql"
 import dropBans from "./sql/upkeep/bans.sql"
 import continueShow from "./sql/upkeep/continue_show.sql"
 import listExpiredStreams from "./sql/upkeep/expired_streams.sql"
@@ -25,10 +24,13 @@ import * as Tv from "./tv"
 
 /** What the cron triggers do besides preparing programmes: new episodes, old torrents and old rows. */
 
-/** Once a day for each show, spread over the quarter-hours. */
-const SHOWS_CHECKED = 10
+/**
+ * Each takes a few queries, and Cloudflare's free plan allows a Worker fifty each time it runs. So these
+ * jobs do a little at a time, and never in the same run as another (`scheduled` in src/server.ts).
+ */
+const SHOWS_CHECKED = 12
 
-const TORRENTS_TIDIED = 20
+const TORRENTS_TIDIED = 12
 
 /**
  * Asks Cinemeta for episodes that have come out since a show was approved. A Channel that had
@@ -72,7 +74,8 @@ export const findNewEpisodes = Effect.gen(function* () {
 
 /**
  * Deletes torrents we added that no stream has used for a while. A stream still wanted is renewed
- * by a Preparation Run soon after it expires, so the ones that are hours past it are not.
+ * by a Preparation Run soon after it expires, so the ones that are hours past it are not. The row is
+ * the only note of the torrent, so it stays until TorBox has deleted it, for a week at most.
  */
 export const tidyTorrents = Effect.gen(function* () {
   const before = DateTime.formatIso(DateTime.subtract(yield* DateTime.now, { hours: 6 }))
@@ -83,19 +86,7 @@ export const tidyTorrents = Effect.gen(function* () {
 
     tokens.set(stream.householdId, token)
 
-    yield* Option.match(token, {
-      onSome: (some) => Streams.discard(some, { ...stream, wasAdded: true }),
-      onNone: () =>
-        Effect.asVoid(
-          effect(dropStream, {
-            household_id: stream.householdId,
-            type: stream.type,
-            video_id: stream.videoId,
-            torrent_id: stream.torrentId,
-            stale_at: stream.staleAt,
-          }),
-        ),
-    })
+    if (Option.isSome(token)) yield* Streams.retire(token.value, stream)
   }
 })
 
@@ -110,7 +101,7 @@ export const dropOldRows = Effect.gen(function* () {
     dropCycles.bindParams(),
     dropRuns.bindParams(),
     dropBans.bindParams({ now: at }),
-    dropUnavailable.bindParams({ now: at }),
+    dropUnavailable.bindParams({ day_ago: DateTime.formatIso(DateTime.subtract(now, { days: 1 })) }),
     dropStreams.bindParams({ now: at, week_ago: DateTime.formatIso(DateTime.subtract(now, { days: 7 })) }),
     dropPinAttempts.bindParams({ before: Math.floor((yield* Clock.currentTimeMillis) / 1000) - 86_400 }),
   ])

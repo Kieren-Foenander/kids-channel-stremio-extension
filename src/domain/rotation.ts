@@ -14,22 +14,39 @@ export interface Turn {
 export const firstCycle = (programmeIds: ReadonlyArray<string>, seed: string): ReadonlyArray<Turn> =>
   shuffled(programmeIds, `${seed}:0`).map((programmeId, position) => ({ position, programmeId }))
 
+/** How many other movies play before one comes back, in a library that has them. */
+const LEAST_APART = 4
+
 /**
- * The order of the cycle after one that has finished. The half of the library played most recently
- * goes last, so a movie from the end of one cycle cannot come straight back at the start of the next.
+ * The order of the cycle after one that has finished. A movie from the end of that one could come
+ * straight back at the start of this one, so at least half the library plays in between. In a small
+ * library that is still soon, so there it is four others, or all of them.
  */
 export const nextCycle = (
   programmeIds: ReadonlyArray<string>,
   finished: ReadonlyArray<Turn>,
   seed: string,
 ): ReadonlyArray<Turn> => {
-  const played = finished.toSorted((left, right) => right.position - left.position).slice(0, Math.floor(programmeIds.length / 2))
-  const recent = new Set(played.map((turn) => turn.programmeId))
+  const apart = Math.max(Math.floor(programmeIds.length / 2), Math.min(LEAST_APART, programmeIds.length - 1))
+  const waiting = new Set(programmeIds)
 
-  return [
-    ...shuffled(programmeIds.filter((id) => !recent.has(id)), seed),
-    ...shuffled(programmeIds.filter((id) => recent.has(id)), seed),
-  ].map((programmeId, position) => ({ position, programmeId }))
+  const latestFirst = finished
+    .toSorted((left, right) => right.position - left.position)
+    .flatMap(({ programmeId }) => (waiting.has(programmeId) ? [programmeId] : []))
+
+  const playedSince = new Map(latestFirst.map((programmeId, others) => [programmeId, others]))
+
+  return programmeIds.flatMap((_, position) => {
+    // There is always one: each turn lets another movie in.
+    const rested = [...waiting].filter((programmeId) => position + (playedSince.get(programmeId) ?? apart) >= apart)
+    const programmeId = rested[pick(`${seed}:${position}`, rested.length)]
+
+    if (programmeId === undefined) return []
+
+    waiting.delete(programmeId)
+
+    return [{ position, programmeId }]
+  })
 }
 
 /**

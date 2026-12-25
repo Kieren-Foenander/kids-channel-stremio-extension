@@ -111,9 +111,26 @@ describe("old torrents", () => {
     await play("tt1:1:1")
     server.exec("update households set torbox_token_ciphertext = null, torbox_token_iv = null")
 
+    server.wait({ hours: 24 * 9 })
+    await server.run(Upkeep.tidyTorrents)
+    await server.run(Upkeep.dropOldRows)
+
+    expect(count("stream_selections")).toBe(0)
+  })
+
+  it("are tried again when TorBox does not delete them", async () => {
+    addSource(server, "tt1:1:1")
+    await play("tt1:1:1")
+    server.outside.intercept = (_, path) => (path.includes("/controltorrent") ? 502 : undefined)
+
     server.wait({ hours: 40 })
     await server.run(Upkeep.tidyTorrents)
+    await server.run(Upkeep.dropOldRows)
+    expect(server.outside.torrents).toHaveLength(1)
 
+    server.outside.intercept = () => undefined
+    await server.run(Upkeep.tidyTorrents)
+    expect(server.outside.torrents).toEqual([])
     expect(count("stream_selections")).toBe(0)
   })
 })

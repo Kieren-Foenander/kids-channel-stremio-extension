@@ -131,7 +131,9 @@ const playEpisode = (channel: Channel, videoId: string, viewer: Viewer) =>
     const schedule = yield* Tv.schedule(channel)
     const index = schedule.findIndex((programme) => programme.videoId === videoId)
 
-    if (index === -1 && !(yield* Tv.isFromEarlierSchedule(channel, videoId))) {
+    const isWaiting = index !== 0 && (yield* Tv.isWaitingForAnother(channel, videoId))
+
+    if (index === -1 && !isWaiting) {
       yield* logged(channel, videoId, "programme_rejected")
 
       return { kind: "refused", status: 404, message: "Programme not found in this Channel." } satisfies Answer
@@ -139,9 +141,8 @@ const playEpisode = (channel: Channel, videoId: string, viewer: Viewer) =>
 
     if (viewer.isProbe) return { kind: "probe" } satisfies Answer
 
-    // An episode that was put off comes round again by itself. A player going through an older list may
-    // still ask for it, and moving the Channel there would skip what comes before it.
-    if (index === -1 || (index > 0 && (yield* Tv.isUnavailable(channel, videoId)))) {
+    // Moving the Channel there would leave out an episode that was put off, or what comes before it now.
+    if (isWaiting) {
       yield* logged(channel, videoId, "deferred_snapshot")
 
       return { kind: "holding" } satisfies Answer

@@ -142,6 +142,19 @@ export const discard = (
     if (stream.wasAdded) yield* cleanUp(token, stream.householdId, stream.torrentId)
   })
 
+/** Deletes an old stream's torrent, and then the stream. Both stay when TorBox does not delete it. */
+export const retire = (
+  token: Redacted.Redacted,
+  stream: Pick<Stream, "householdId" | "type" | "videoId" | "torrentId" | "staleAt">,
+) =>
+  Effect.gen(function* () {
+    const { uses } = yield* effect(countUses, { household_id: stream.householdId, torrent_id: stream.torrentId })
+
+    if (uses === 1) yield* TorBox.remove(token, stream.torrentId)
+
+    yield* effect(removeStream, { ...keyParams(stream), torrent_id: stream.torrentId, stale_at: stream.staleAt })
+  }).pipe(Effect.catchTag("TorBoxError", (error) => Effect.logWarning("An old torrent was not deleted from TorBox", error)))
+
 const banSource = (key: Key, source: { readonly programmeId: string; readonly infoHash: string }, reason: string) =>
   Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
