@@ -50,10 +50,9 @@ describe("counting what a show has played", () => {
 })
 
 describe("putting off the current programme", () => {
-  it("tries it again after two others, and keeps the order of each show", () => {
-    // The third episode would play straight after the second, so it waits for the schedule to be filled again.
+  it("tries it again after two others, and leaves out what comes after it", () => {
     expect(videoIds(deferCurrent(slots("a1", "b1", "a2", "b2", "a3", "b3", "b4")))).toEqual(["b1", "b2", "a1", "b3", "b4"])
-    expect(videoIds(deferCurrent(slots("a1", "b1", "b2", "a2", "b3", "a3")))).toEqual(["b1", "b2", "a1", "b3", "a2"])
+    expect(videoIds(deferCurrent(slots("a1", "b1", "b2", "a2", "b3", "a3")))).toEqual(["b1", "b2", "a1", "b3"])
   })
 
   it("keeps the positions one after another", () => {

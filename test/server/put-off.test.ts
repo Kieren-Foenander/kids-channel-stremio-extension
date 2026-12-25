@@ -24,19 +24,19 @@ const everyEpisode = (shows: number) =>
   Array.from({ length: shows }, (_, show) => Array.from({ length: EPISODES }, (__, episode) => `tt${show + 1}:1:${episode + 1}`)).flat()
 
 /** The addresses Stremio gets when a child opens the Channel. */
-const open = async () => {
-  const { schedule } = await home.call("getTvChannel", { channelId: (await home.channel("tv")).id })
-  const channel = await home.channel("tv")
+const open = async (): Promise<ReadonlyArray<{ readonly id: string; readonly url: string }>> => {
+  const response = await home.ask("meta/series/kids-channels:tv.json")
+  const { meta } = JSON.parse(await response.text())
 
-  return schedule.map(({ videoId }) => ({ videoId, path: `play/series/${channel.id}/${videoId}` }))
+  return meta.videos.map((video: { id: string; streams: ReadonlyArray<{ url: string }> }) => ({ id: video.id, url: video.streams[0]?.url }))
 }
 
 /** Plays the first of the list one after another, and answers what was served. */
 const watch = async (programmes: number) => {
   const served: Array<string> = []
 
-  for (const { videoId, path } of (await open()).slice(0, programmes)) {
-    const { status } = await home.ask(path)
+  for (const { id: videoId, url } of (await open()).slice(0, programmes)) {
+    const { status } = await home.ask(url)
 
     expect([200, 302], videoId).toContain(status)
 
@@ -61,6 +61,15 @@ const leftOut = (served: ReadonlyArray<string>, missing: ReadonlySet<string>) =>
   })
 }
 
+const addShows = async (shows: number, missing: ReadonlySet<string>) => {
+  for (let show = 1; show <= shows; show += 1) {
+    addShow(server, `tt${show}`, `Show${show}`, EPISODES)
+    await approve(home, "show", `tt${show}`)
+  }
+
+  for (const videoId of everyEpisode(shows)) if (!missing.has(videoId)) addSource(server, videoId)
+}
+
 describe("episodes without a source", () => {
   it.each([
     [2, 6],
@@ -69,12 +78,7 @@ describe("episodes without a source", () => {
   ])("never make a Channel of %i shows leave out another", async (shows, programmes) => {
     const missing = new Set(everyEpisode(shows).filter((videoId) => pick(`missing ${videoId}`, 10) === 0))
 
-    for (let show = 1; show <= shows; show += 1) {
-      addShow(server, `tt${show}`, `Show${show}`, EPISODES)
-      await approve(home, "show", `tt${show}`)
-    }
-
-    for (const videoId of everyEpisode(shows)) if (!missing.has(videoId)) addSource(server, videoId)
+    await addShows(shows, missing)
 
     const served: Array<string> = []
 
@@ -89,7 +93,86 @@ describe("episodes without a source", () => {
 
     for (let evening = 0; evening < 5; evening += 1) served.push(...(await watch(programmes)))
 
-    expect(leftOut(served, new Set())).toEqual([])
+    expect(leftOut(served, missing)).toEqual([])
     expect(served.length - waited).toBeGreaterThan(programmes * 3)
   }, 30_000)
+
+  it.each([
+    ["the only show", 1, ["tt1:1:3"]],
+    ["the only show, twice in a row", 1, ["tt1:1:2", "tt1:1:3"]],
+    ["every show", 2, ["tt1:1:2", "tt2:1:2"]],
+  ])("do not stop a Channel when they are of %s", async (_, shows, ids) => {
+    const missing = new Set(ids)
+
+    await addShows(shows, missing)
+
+    const served: Array<string> = []
+
+    for (let evening = 0; evening < 6; evening += 1) {
+      const played = await watch(6)
+
+      expect(played.length, `evening ${evening + 1}`).toBeGreaterThan(2)
+      served.push(...played)
+    }
+
+    expect(leftOut(served, missing)).toEqual([])
+  })
+
+  it("leave most of an evening to the other shows", async () => {
+    await addShows(3, new Set(["tt1:1:1"]))
+    await watch(6)
+
+    const played: Array<string> = []
+
+    for (let evening = 0; evening < 3; evening += 1) played.push(...(await watch(10)))
+
+    expect(played.length).toBeGreaterThanOrEqual(26)
+  })
+
+  it("bring their show back among the others when they turn up", async () => {
+    await addShows(3, new Set(["tt1:1:1"]))
+    await watch(6)
+    addSource(server, "tt1:1:1")
+    await watch(6)
+
+    const [first, second] = [await watch(10), await watch(10)]
+
+    expect([...first, ...second].filter((videoId) => videoId.startsWith("tt1:")).length).toBeGreaterThan(3)
+  })
+  it("do not stop a Channel beside a show that has played to its end", async () => {
+    addShow(server, "tt9", "Ended", 1)
+    addSource(server, "tt9:1:1")
+    await approve(home, "show", "tt9")
+    await watch(1)
+    await addShows(1, new Set(["tt1:1:2"]))
+    await watch(6)
+
+    expect((await watch(6)).length).toBeGreaterThan(4)
+  })
+
+  it("never give an error to a list from before they turned up on another Channel", async () => {
+    const first = await home.channel("tv")
+    const second = await home.call("createChannel", { type: "tv", name: "Second" })
+
+    for (const show of ["tt1", "tt2"]) {
+      addShow(server, show, show, EPISODES)
+      await approve(home, "show", show, [first.id, second.id])
+    }
+
+    for (const videoId of everyEpisode(2)) if (videoId !== "tt1:1:2") addSource(server, videoId)
+
+    const list = (await open()).slice(0, 10)
+
+    for (const { url } of list.slice(0, 5)) await home.ask(url)
+
+    // The other Channel plays the episode, so nothing waits for it any more.
+    addSource(server, "tt1:1:2")
+
+    for (const videoId of ["tt1:1:1", "tt1:1:2"]) await home.ask(`play/series/${second.id}/${videoId}`)
+
+    for (const { url } of list.slice(5)) {
+      expect(url).toContain(first.id)
+      expect([200, 302]).toContain((await home.ask(url)).status)
+    }
+  })
 })

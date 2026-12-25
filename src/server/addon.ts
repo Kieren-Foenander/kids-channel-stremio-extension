@@ -74,7 +74,7 @@ const meta = (household: Household, type: StreamType, id: string, origin: string
 
     if (!channel) return json({ meta: null })
 
-    if (channel.type === "tv") return json(Stremio.tvMeta(channel, yield* Tv.schedule(channel), address))
+    if (channel.type === "tv") return json(Stremio.tvMeta(channel, yield* Tv.open(channel), address))
 
     yield* Movies.finishIfWatched(channel)
 

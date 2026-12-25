@@ -131,7 +131,7 @@ const playEpisode = (channel: Channel, videoId: string, viewer: Viewer) =>
     const schedule = yield* Tv.schedule(channel)
     const index = schedule.findIndex((programme) => programme.videoId === videoId)
 
-    const isWaiting = index !== 0 && (yield* Tv.isWaitingForAnother(channel, videoId))
+    const isWaiting = index !== 0 && ((yield* Tv.isWaitingForAnother(channel, videoId)) || (index === -1 && (yield* Tv.isStillToCome(channel, videoId))))
 
     if (index === -1 && !isWaiting) {
       yield* logged(channel, videoId, "programme_rejected")
@@ -141,7 +141,7 @@ const playEpisode = (channel: Channel, videoId: string, viewer: Viewer) =>
 
     if (viewer.isProbe) return { kind: "probe" } satisfies Answer
 
-    // Moving the Channel there would leave out an episode that was put off, or what comes before it now.
+    // Stremio plays on through an older list. Moving the Channel there would leave out what comes before it now.
     if (isWaiting) {
       yield* logged(channel, videoId, "deferred_snapshot")
 

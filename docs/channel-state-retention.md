@@ -15,6 +15,6 @@ The daily cron (03:00 UTC) deletes rows nothing reads any more, over all Househo
 
 ## Torrents in the family's TorBox account
 
-A stream that has expired may still have its torrent in TorBox. If this app added the torrent (`torrent_added`), the cron deletes it there once the stream is six hours past its date, twelve an hour (`tidyTorrents`). The wait gives a Preparation Run time to renew one that is still wanted. A torrent the family added itself is never deleted. When TorBox does not delete one, it is tried again for a week.
+A stream that has expired may still have its torrent in TorBox. If this app added the torrent (`torrent_added`), the cron deletes it there once the stream is six hours past its date, twelve every quarter of an hour (`tidyTorrents`). The wait gives a Preparation Run time to renew one that is still wanted. A torrent the family added itself is never deleted. When TorBox does not delete one, it is tried again for a week.
 
 Connecting another account, disconnecting, and deleting a Household also delete the torrents this app added, up to forty.

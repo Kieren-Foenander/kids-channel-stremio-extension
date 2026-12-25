@@ -70,8 +70,8 @@ export default Alchemy.Stack(
       main: "src/server.ts",
       compatibility: { date: "2026-11-01", flags: ["nodejs_compat", "global_fetch_strictly_public"] },
       env: bindings(names),
-      // Every fifteen minutes, in turn: prepare what plays next, look for new episodes, delete old torrents. Daily: old rows. See `scheduled` in src/server.ts.
-      crons: ["*/15 * * * *", "0 3 * * *"],
+      // Every five minutes, in turn: prepare what plays next, look for new episodes, delete old torrents. Daily: old rows. See `scheduled` in src/server.ts.
+      crons: ["*/5 * * * *", "0 3 * * *"],
       // Traces stay off: they record the addresses the Worker fetches, and TorBox takes its token in one.
       observability: { enabled: true, logs: { enabled: true, invocationLogs: true }, traces: { enabled: false } },
       // The browser tests serve their own copy on another port, beside a `bun run dev` already running.

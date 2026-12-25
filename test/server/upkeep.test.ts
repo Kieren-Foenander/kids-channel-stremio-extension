@@ -133,6 +133,35 @@ describe("old torrents", () => {
     expect(server.outside.torrents).toEqual([])
     expect(count("stream_selections")).toBe(0)
   })
+
+  it("stay when someone plays them just before they are deleted", async () => {
+    addSource(server, "tt1:1:1")
+    addSource(server, "tt1:1:2")
+    await play("tt1:1:1")
+    server.wait({ minutes: 30 })
+    await play("tt1:1:2")
+
+    const [, second] = server.outside.torrents
+
+    server.wait({ hours: 40 })
+
+    let isPlayed = false
+
+    server.outside.intercept = async (_, path) => {
+      if (isPlayed || !path.includes("/controltorrent")) return undefined
+
+      isPlayed = true
+      expect((await play("tt1:1:2")).status).toBe(302)
+
+      return undefined
+    }
+
+    await server.run(Upkeep.tidyTorrents)
+
+    expect(isPlayed).toBe(true)
+    expect(server.outside.torrents).toEqual([second])
+    expect(server.rows("select video_id from stream_selections")).toEqual([{ video_id: "tt1:1:2" }])
+  })
 })
 
 describe("old rows", () => {

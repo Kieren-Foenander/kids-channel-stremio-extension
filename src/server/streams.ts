@@ -148,7 +148,10 @@ export const retire = (
   stream: Pick<Stream, "householdId" | "type" | "videoId" | "torrentId" | "staleAt">,
 ) =>
   Effect.gen(function* () {
-    const { uses } = yield* effect(countUses, { household_id: stream.householdId, torrent_id: stream.torrentId })
+    const { uses, staleAt } = yield* effect(countUses, { household_id: stream.householdId, torrent_id: stream.torrentId })
+
+    // Someone has played it since it was listed, and it was kept for another day.
+    if (uses === 1 && staleAt !== stream.staleAt) return
 
     if (uses === 1) yield* TorBox.remove(token, stream.torrentId)
 

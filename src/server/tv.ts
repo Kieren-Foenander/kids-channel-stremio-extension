@@ -1,6 +1,6 @@
 import { Data, DateTime, Effect, Random, Schema } from "effect"
 import { effect } from "reylo/effect"
-import { deferCurrent, episodesPassed, fillSchedule, moveTo, SCHEDULE_LENGTH, type ShowWindow, type Slot } from "~/domain/schedule"
+import { deferCurrent, episodesPassed, fillSchedule, isLopsided, moveTo, SCHEDULE_LENGTH, type ShowWindow, type Slot } from "~/domain/schedule"
 import { atomically, type Bound, isRefusedBy } from "./atomically"
 import type { Channel } from "./channels"
 import { Invalid, NotFound } from "./errors"
@@ -151,6 +151,27 @@ const rebuild = (channel: Channel, options: { readonly reseed?: boolean } = {}) 
 /** Brings the schedule in line after a show was assigned, removed, paused or resumed. */
 export const refresh = (channel: Channel) => rebuild(channel)
 
+/**
+ * The schedule for Stremio to play, when someone opens the Channel. Stremio plays on through the list it
+ * gets here, so this is the moment to bring a show back that had been waiting for an episode.
+ */
+export const open = (channel: Channel) =>
+  Effect.gen(function* () {
+    yield* retried(
+      Effect.gen(function* () {
+        const snapshot = yield* read(channel)
+
+        if (!snapshot.state || !isLopsided(snapshot.slots, snapshot.shows)) return
+
+        const slots = rebuilt(snapshot, snapshot.state.seed)
+
+        if (slots.some((slot, index) => slot.videoId !== snapshot.slots[index]?.videoId)) yield* save(channel, snapshot, { slots })
+      }),
+    )
+
+    return yield* schedule(channel)
+  })
+
 /** Chooses the upcoming programmes again. The Current Programme and Show Progress stay. */
 export const regenerate = (channel: Channel) => rebuild(channel, { reseed: true })
 
@@ -168,18 +189,23 @@ export const schedule = (channel: Channel, limit: number = SCHEDULE_LENGTH) =>
 
 export type ScheduledProgramme = Effect.Success<ReturnType<typeof schedule>>[number]
 
+/** The shows whose next episode was put off. */
+const waitingShows = ({ shows, unavailable }: Snapshot) =>
+  shows.filter(({ videoIds: [next] }) => next !== undefined && unavailable.has(next))
+
 /** Moves the Channel to one of its upcoming programmes. What it passes counts as watched: see `moveTo`. */
 export const advanceTo = (channel: Channel, videoId: string) =>
   retried(
     Effect.gen(function* () {
       const snapshot = yield* read(channel)
-      const { state, slots, shows, unavailable } = snapshot
+      const { state, slots, shows } = snapshot
       const index = slots.findIndex((slot) => slot.videoId === videoId)
       const [previous] = slots
 
       if (!state || !previous || index < 1) return
 
-      const putOff = new Set(shows.flatMap(({ programmeId, videoIds: [next] }) => (next !== undefined && unavailable.has(next) ? [programmeId] : [])))
+      // Where the show may go on past the episode it waited for, that one is passed like any other.
+      const putOff = new Set(waitingShows(snapshot).flatMap(({ programmeId, videoIds: [, after] }) => (after === videoId ? [] : [programmeId])))
       const { watched, slots: kept } = moveTo(slots, index, putOff)
       const [target] = kept
 
@@ -236,10 +262,12 @@ export const defer = (channel: Channel, videoId: string) =>
         retry_at: DateTime.formatIso(DateTime.add(now, { minutes: RETRY_MINUTES })),
       })
 
-      const deferred = deferCurrent(snapshot.slots)
+      const after = { ...snapshot, unavailable: new Set([...snapshot.unavailable, videoId]) }
 
-      // With no other show to play, the Channel stays here and tries again when it is next opened.
-      yield* save(channel, snapshot, { slots: deferred ?? snapshot.slots, alongside: [unavailable] })
+      // With no other show to play, the Channel stays here until Stremio asks for the next one.
+      const kept = deferCurrent(snapshot.slots) ?? snapshot.slots
+
+      yield* save(channel, snapshot, { slots: fill(after, kept, snapshot.shows, snapshot.state.seed), alongside: [unavailable] })
     }),
   )
 
@@ -248,7 +276,8 @@ export const markAvailable = (channel: Channel, videoId: string) =>
 
 /**
  * Whether the episode's show waits for one that was put off. Stremio goes on playing the list it opened
- * before that, so it asks for the show's later episodes. Playing one would leave out the one put off.
+ * before that, so it asks for the show's later episodes. Playing one would leave out the one put off, so
+ * that happens only when no other show can play either, and then with the very next one.
  */
 export const isWaitingForAnother = (channel: Channel, videoId: string) =>
   Effect.gen(function* () {
@@ -259,8 +288,20 @@ export const isWaitingForAnother = (channel: Channel, videoId: string) =>
       now: yield* timestamp,
     })
 
-    return waiting !== null
+    if (!waiting) return false
+
+    const snapshot = yield* read(channel)
+    const stuck = waitingShows(snapshot)
+    const canAnotherPlay = snapshot.shows.some(({ videoIds: [next] }) => next !== undefined && !snapshot.unavailable.has(next))
+    const isNext = stuck.some(({ videoIds: [, after] }) => after === videoId)
+    const isListed = snapshot.slots.some((slot) => slot.videoId === videoId)
+
+    return canAnotherPlay || !isNext || !isListed
   })
+
+/** Whether one of the Channel's shows has the episode ahead of it. An older list may name it when the schedule does not. */
+export const isStillToCome = (channel: Channel, videoId: string) =>
+  Effect.map(read(channel), ({ shows }) => shows.some(({ videoIds }) => videoIds.includes(videoId)))
 
 // ---------------------------------------------------------------- corrections by a Parent
 

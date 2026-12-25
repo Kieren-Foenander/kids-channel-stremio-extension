@@ -18,7 +18,8 @@ const Tokens = Schema.Struct({
 })
 
 const QUERY = `select id, torbox_token_ciphertext as ciphertext, torbox_token_iv as iv from households
-  where torbox_token_ciphertext is not null and torbox_token_iv is not null limit 5`
+  where torbox_token_ciphertext is not null and torbox_token_iv is not null
+  order by torbox_token_updated_at desc limit 50`
 
 const check = Effect.gen(function* () {
   const account = yield* Config.String("CLOUDFLARE_ACCOUNT_ID")

@@ -43,7 +43,11 @@ export const episodesPassed = (show: ShowWindow, programmes: ReadonlyArray<Slot>
   return passed
 }
 
-/** Adds programmes after the kept ones until the schedule is full or the shows run out. */
+/**
+ * Adds programmes after the kept ones until the schedule is full or the shows run out. Of a show that
+ * waits for an episode without a source, only that episode is listed, as long as another show can play:
+ * the ones after it would be refused until it has played.
+ */
 export const fillSchedule = (
   kept: ReadonlyArray<Slot>,
   shows: ReadonlyArray<ShowWindow>,
@@ -52,17 +56,23 @@ export const fillSchedule = (
   const schedule = [...kept]
   const scheduled = new Set(kept.map((slot) => slot.videoId))
   const start = kept[0]?.position ?? position
-  const queues = shows.map((show) => ({ programmeId: show.programmeId, videoIds: show.videoIds.slice(episodesPassed(show, kept)) }))
+
+  const queues = shows.map((show) => ({
+    programmeId: show.programmeId,
+    putOff: show.videoIds.slice(0, 1).find((videoId) => unavailable.has(videoId)),
+    videoIds: show.videoIds.slice(episodesPassed(show, kept)),
+  }))
 
   while (schedule.length < SCHEDULE_LENGTH) {
     // An episode appears once. A show whose next episode is already listed waits for it to play.
     const ready = queues.filter(({ videoIds: [next] }) => next !== undefined && !scheduled.has(next))
 
-    const available =
-      schedule.length < DEFERRED_PLACES ? ready.filter(({ videoIds: [next] }) => next !== undefined && !unavailable.has(next)) : ready
+    const open = ready.filter(
+      ({ putOff, videoIds: [next] }) => putOff === undefined || (next === putOff && schedule.length >= DEFERRED_PLACES),
+    )
 
-    // With nothing else to play, try an episode without a source again rather than stop the Channel.
-    const eligible = available.length > 0 ? available : ready
+    // With nothing else to play, a show goes on past its episode rather than stop the Channel.
+    const eligible = open.length > 0 ? open : ready
     const previous = schedule.at(-1)?.programmeId
     const others = eligible.filter((queue) => queue.programmeId !== previous)
     const candidates = others.length > 0 ? others : eligible
@@ -79,28 +89,9 @@ export const fillSchedule = (
   return schedule
 }
 
-/** Puts a show's programmes back among the others: the first after two of them, the rest where they were. */
-const putBack = (own: ReadonlyArray<Slot>, upcoming: ReadonlyArray<Slot>): ReadonlyArray<Slot> => {
-  const programmeId = own[0]?.programmeId
-  const waiting = [...own, ...upcoming.filter((slot) => slot.programmeId === programmeId)]
-  const order: Array<Slot> = []
-
-  const placeOwn = () => {
-    if (order.at(-1)?.programmeId !== programmeId) order.push(...waiting.splice(0, 1))
-  }
-
-  for (const slot of upcoming) {
-    const isOwn = slot.programmeId === programmeId
-
-    if (!isOwn) order.push(slot)
-
-    if (order.length === DEFERRED_PLACES || (order.length > DEFERRED_PLACES && isOwn)) placeOwn()
-  }
-
-  if (waiting[0] === own[0]) placeOwn()
-
-  return order
-}
+/** Puts a show's episode back after two programmes of other shows. The show's later ones wait for it. */
+const putBack = (episode: Slot, upcoming: ReadonlyArray<Slot>): ReadonlyArray<Slot> =>
+  upcoming.filter((slot) => slot.programmeId !== episode.programmeId).toSpliced(DEFERRED_PLACES, 0, episode)
 
 const numbered = (slots: ReadonlyArray<Slot>, start: number) => slots.map((slot, index) => ({ ...slot, position: start + index }))
 
@@ -112,7 +103,7 @@ const numbered = (slots: ReadonlyArray<Slot>, start: number) => slots.map((slot,
 export const deferCurrent = ([current, ...upcoming]: ReadonlyArray<Slot>): ReadonlyArray<Slot> | null =>
   !current || upcoming.every((slot) => slot.programmeId === current.programmeId)
     ? null
-    : numbered(putBack([current], upcoming), current.position + 1)
+    : numbered(putBack(current, upcoming), current.position + 1)
 
 interface Moved {
   /** What was passed on the way and counts as watched. */
@@ -140,12 +131,18 @@ export const moveTo = (schedule: ReadonlyArray<Slot>, index: number, putOff: Rea
     return { watched: isWatched ? [current] : [], slots: numbered([target, ...waiting, ...later], (current ?? target).position + 1) }
   }
 
-  const waiting = Map.groupBy(
-    passed.filter((slot) => putOff.has(slot.programmeId)),
-    (slot) => slot.programmeId,
-  )
-
-  const slots = [...waiting.values()].reduce<ReadonlyArray<Slot>>((upcoming, own) => putBack(own, upcoming), [target, ...later])
+  const waiting = new Map(passed.filter((slot) => putOff.has(slot.programmeId)).toReversed().map((slot) => [slot.programmeId, slot]))
+  const slots = [...waiting.values()].reduce<ReadonlyArray<Slot>>((upcoming, episode) => putBack(episode, upcoming), [target, ...later])
 
   return { watched: passed.filter((slot) => !putOff.has(slot.programmeId)), slots: numbered(slots, target.position) }
+}
+
+/**
+ * Whether a show is missing from the first half of the schedule though it can play. That is left over
+ * from waiting for an episode that has played since.
+ */
+export const isLopsided = (schedule: ReadonlyArray<Slot>, shows: ReadonlyArray<ShowWindow>): boolean => {
+  const soon = new Set(schedule.slice(0, SCHEDULE_LENGTH / 2).map((slot) => slot.programmeId))
+
+  return shows.some((show) => show.videoIds.length > 0 && !soon.has(show.programmeId))
 }

@@ -148,7 +148,7 @@ export const ensure = (householdId: string) =>
 export const restart = (householdId: string) =>
   Effect.andThen(stop(householdId, "Restarted after the TorBox connection changed"), ensure(householdId))
 
-/** Twice an hour: Households whose next programmes went stale, or whose run was lost. */
+/** Every fifteen minutes: Households whose next programmes went stale, or whose run was lost. */
 export const ensureAll = Effect.gen(function* () {
   const households = yield* effect(listHouseholds, { now: yield* timestamp })
 
