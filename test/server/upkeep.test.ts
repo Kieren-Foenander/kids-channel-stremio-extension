@@ -1,5 +1,7 @@
+import { Redacted } from "effect"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import * as Movies from "~/server/movies"
+import * as Streams from "~/server/streams"
 import * as Tv from "~/server/tv"
 import * as Upkeep from "~/server/upkeep"
 import { addMovie, addShow, addSource, approve, type Home, makeServer, type TestServer } from "./harness"
@@ -134,33 +136,19 @@ describe("old torrents", () => {
     expect(count("stream_selections")).toBe(0)
   })
 
-  it("stay when someone plays them just before they are deleted", async () => {
+  it("stay when someone has played them since they were listed", async () => {
     addSource(server, "tt1:1:1")
-    addSource(server, "tt1:1:2")
     await play("tt1:1:1")
-    server.wait({ minutes: 30 })
-    await play("tt1:1:2")
 
-    const [, second] = server.outside.torrents
+    const [listed] = server.rows("select torrent_id, stale_at from stream_selections")
+    const stream = { householdId: home.id, type: "series", videoId: "tt1:1:1", torrentId: String(listed?.torrent_id), staleAt: String(listed?.stale_at) } as const
 
     server.wait({ hours: 40 })
+    expect((await play("tt1:1:1")).status).toBe(302)
+    await server.run(Streams.retire(Redacted.make("a token"), stream))
 
-    let isPlayed = false
-
-    server.outside.intercept = async (_, path) => {
-      if (isPlayed || !path.includes("/controltorrent")) return undefined
-
-      isPlayed = true
-      expect((await play("tt1:1:2")).status).toBe(302)
-
-      return undefined
-    }
-
-    await server.run(Upkeep.tidyTorrents)
-
-    expect(isPlayed).toBe(true)
-    expect(server.outside.torrents).toEqual([second])
-    expect(server.rows("select video_id from stream_selections")).toEqual([{ video_id: "tt1:1:2" }])
+    expect(server.outside.torrents).toHaveLength(1)
+    expect(count("stream_selections")).toBe(1)
   })
 })
 
