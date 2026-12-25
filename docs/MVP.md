@@ -105,8 +105,6 @@ Before polishing the Parent Page, prove on Fire TV that:
 8. The movie sign-off marks completion and stops cleanly.
 9. Reopening an interrupted programme resumes it.
 
-The completed Fire TV gates and accepted protocol exceptions are documented in `first-playback-feasibility.md` and `continuous-tv-feasibility.md` before the remaining Parent Page is built.
-
 ## Deferred
 
 - Viewing allowances and cooldown timers

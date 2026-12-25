@@ -58,21 +58,3 @@ The production 24-hour sample contained 26 reconciliations with 16,696 total row
 The new `(created_at, id)` index contains only rows where `torbox_token_ciphertext IS NOT NULL`. New unconfigured Households therefore add no index write. Connecting or disconnecting TorBox changes one index entry; ordinary Channel, Approved Library, stream-selection, and playback writes do not touch it. This narrowly scoped write cost is justified by eliminating the full Household scan every fifteen minutes.
 
 No other index is added. Current high-frequency lookups already use primary, unique, or explicit Household-first indexes. Adding speculative indexes would increase D1 row writes and storage without measured production benefit.
-
-## Rollout and verification
-
-Apply the migration with:
-
-```sh
-pnpm db:migrate:remote
-```
-
-Migration `0022` runs `PRAGMA optimize` after changing the schema so D1 refreshes planner statistics when needed. Then inspect the last day of statements:
-
-```sh
-pnpm exec wrangler d1 insights kids-channels --time-period 1d --sort-by reads --sort-direction DESC --limit 50
-```
-
-Use the automatic reconciliation SQL from `ensureAutomaticTvPreparationForAll` with `EXPLAIN QUERY PLAN`; it must report `households_automatic_preparation_idx` and no temporary B-tree. Its D1 result metadata should approach the number of configured Households rather than all Households.
-
-If production behaviour regresses, apply `migrations/rollback/0022_restore_household_indexes.sql` with `wrangler d1 execute --remote --file`. This removes the partial index, recreates `households_secret_idx`, and refreshes planner statistics. Secret lookup correctness does not depend on rollback because the `UNIQUE(secret)` index remains throughout.
